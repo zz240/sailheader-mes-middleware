@@ -47,7 +47,7 @@
 - 原始问题 / 缺陷 → `/triage` 生成 agent-ready issue；
 - 设计 / 架构建议 → `/domain-modeling` 记录为 ADR 候选（方向性变化补 Superseded/Amended）；
 - 复杂故障 → `/diagnosing-bugs`；
-- 文档偏差 → `doc-maint` 同步；
+- 文档偏差 → [`docs/agents/doc-maintenance.md`](../agents/doc-maintenance.md) 的「改完五步」同步；
 - 采纳需求 → Matt 主流程：`/to-spec` → `/to-tickets` → `/implement`（含 `/tdd`）→ `/code-review` → 提交。
 
 ## 读序
