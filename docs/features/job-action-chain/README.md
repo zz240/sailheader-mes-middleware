@@ -43,7 +43,7 @@
 |---|---|
 | 调度 | 类型 + 间隔/时刻/星期 + 时区；内部编译成 cron，但不给用户看 |
 | 重试 | `retryCount`、`backoffMs` |
-| 最近运行 | 状态/时间/错误，由运行结束时统一回写，是投影不是权威 |
+| 最近运行 | 上次运行的结果（状态/时间/错误），给列表显示用；查某一次要看运行记录 `job_run`。启用或重建失败被自动停用时也会写 `last_error` |
 
 **动作**
 
@@ -54,6 +54,8 @@
 - **上下文**：每个动作的输出按序号存进 `edge.context`，字段映射的「来源步骤」就是这个序号（`0` = 任务输入）。HTTP 调用也写——写的是**响应**，同时把消息体还原成请求体。
 - **三种入口**：MQ 消费 → 订阅端点；读 SQL → 定时轮询 + 直连；手动/重投 → 重放。
 - **生命周期**：启用时注册路由、停用时移除；启动后重载已启用的任务；动作增改删后自动重建路由；重建失败自动停用并写 `lastError`。
+- **生命周期分三层，调用单向**：重建时机 → 路由闸口 → 定时登记。停用与重建最终都落到同一处摘除逻辑。
+- **Camel 上下文来自 starter**：`camel-spring-boot-starter` 的自动配置建好 `CamelContext` 并交给 Spring 容器，应用只注入；路由不是 bean，启用时动态注册。
 - **任务串行**：同一个任务同一时刻最多一个运行，后来的触发直接跳过（返回冲突码），不排队。
 
 ## 改动落点：加一个动作种类，要动这八处
@@ -64,8 +66,8 @@
 | 2 | `config/action/` | 加一个配置类，写 `validate()` | 坏配置能存进库 |
 | 3 | `service/` | 加一个片段类：这类动作在路由里做什么 | 路由里没有这一步，动作被**静默忽略** |
 | 4 | `RouteGenerator.appendChain` | 按种类接到新片段 | 同上 |
-| 5 | `ChainConsistencyValidator` | 能不能链首、有没有来源步骤、和谁互斥 | 能配出跑不通的链，**到启用时才失败** |
-| 6 | `web/dto/ActionRequest`、`ActionView` | addition 的联合类型 | 前端发不上来 |
+| 5 | `ActionService#validateChain`、`ChainConsistencyValidator` | 位置规则（能否链首、最多几个、和谁互斥）+ 引用规则（来源步骤必须存在且更早） | 坏链能存进库、点校验也过，**到启用编译路由时才失败** |
+| 6 | `config/action/ActionConfig`、`web/dto/ActionRequest` | 新配置类加进 permits、`from` 加一支、请求体接住强类型 | 保存动作时 400：不支持的动作类型 |
 | 7 | `frontend/src/types.ts`、`JobsView.vue` | 种类联合 + 表单分支 | 界面上选不到 |
 | 8 | 测试 | 片段单测 + 路由装配 + 端到端 | 回归漏网 |
 
@@ -78,7 +80,6 @@
 | 改完配置不自动生效 | 已启用的任务还是旧路由 | 停用再启用一次 |
 | 重建失败会停用任务 | 任务突然变停用，`lastError` 有原因 | 修好配置再启用 |
 | 串行只在单进程内 | 多实例部署时互斥失效 | 需要改成数据库锁，另开票 |
-| 方向不是配置项 | 入口只看链首动作种类；北向/南向只是业务说法 | 这是有意的，不是漏了校验 |
 
 ## 代码位置
 
@@ -87,8 +88,10 @@
 | 路由装配 | `RouteGenerator` | 判定入口、按序号串片段、收尾 |
 | 动作片段 | `ActionFragment`、`SplitFragment`、`AggregateFragment`、`RestoreFragment`、`ReadWriteFragments` | 每种动作在路由里做什么 |
 | 簿记 | `StepLedger` | 消息步与运行记账 |
-| 链校验 | `ChainConsistencyValidator` | 链约束 |
-| 生命周期 | `RouteRegistry`、`RouteLifecycle`、`JobScheduler` | 注册/重建/调度 |
+| 链校验 | `ChainConsistencyValidator`、`ActionService#validateChain` | 引用规则（三处共用）与位置规则（写时 400） |
+| 生命周期 · 失败语义 | `RouteLifecycle` | 何时重建（启动/启用/配置变更）；失败自动停用并写 `lastError` |
+| 生命周期 · 注册 | `RouteRegistry` | 配置→路由的唯一闸口：校验、加/摘路由、重算调度 |
+| 生命周期 · 定时 | `JobScheduler` | 按任务状态与链首种类登记定时触发 |
 | 执行 | `JobExecutionService`、`JobRunGuard` | 跑一次、串行互斥 |
 
 ## 决策时间线
