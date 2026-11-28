@@ -21,7 +21,7 @@
 | 可靠性（失败/重试/历史/重投） | [reliability](reliability/README.md) | ADR-0003 / ADR-0009 / ADR-0017 |
 | 配置界面与部署形态 | [config-ui](config-ui/README.md) | ADR-0006 / ADR-0013 |
 | API 契约 | [api-contract](api-contract/README.md) | — |
-| 通信模型（南北向） | [transport](transport/README.md) | ADR-0002 / ADR-0010 |
+| MQ 消费与拓扑 | [transport](transport/README.md) | ADR-0002 / ADR-0010 |
 
 ## 页面怎么写
 
