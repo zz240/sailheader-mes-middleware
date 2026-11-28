@@ -556,6 +556,7 @@ class MessageHistoryServiceTest {
         when(jobMapper.selectById(7L)).thenReturn(job);
         Action source = new Action();
         source.setType(ActionKind.READ_SQL);
+        source.setActionIndex(1); // 重投那一步就是链首：按序号认（链形状判断在 Java 里做，不靠 mock 的 wrapper）
         when(actionMapper.selectList(any())).thenReturn(List.of(source));
 
         assertThatThrownBy(() -> service.redeliver(7L))

@@ -569,8 +569,16 @@ public class MessageHistoryService {
             throw BusinessException.of(BusinessCode.JOB_NOT_ENABLED, "任务未启用，无法重投");
         }
         // 源动作（READ_SQL/MQ_CONSUME）失败时没有断点数据可续跑：再次重投会用空数据执行下游，导致下游一并失败
-        if (isSourceAction(run.getJobId(), step.getStep())) {
+        List<Action> chain = actionsOf(run.getJobId());
+        if (isSourceAction(chain, step.getStep())) {
             throw new IllegalStateException("源动作（READ_SQL/MQ_CONSUME）失败无断点数据，无法断点重投；请重新执行任务");
+        }
+        // 有合并的链：续跑路由会先经过合并那一段，整批被「续投跳过」后会被标成空批、被拦空批那层挡住，
+        // 之后一个动作都不执行，却把原步标成 REDELIVERED——看起来修好了、实际什么都没做。
+        // 所以这类链的恢复只有「重跑任务」（#147 定的方向），入口直接拒绝，不再给假成功。
+        if (hasMergeAction(chain)) {
+            throw new IllegalStateException(
+                    "这条链有合并动作，断点重投不会生效；请改用「重跑任务」");
         }
         Object input = parseJson(step.getInputSnapshot());
         Map<Integer, Object> resumeContext = upstreamContext(step);
@@ -669,16 +677,28 @@ public class MessageHistoryService {
         }
     }
 
+    /** 这个任务的动作链：一次查询，重投的两道形状判断（源动作 / 有合并）都从它读。 */
+    private List<Action> actionsOf(Long jobId) {
+        List<Action> actions = actionMapper.selectList(new LambdaQueryWrapper<Action>()
+                .eq(Action::getJobId, jobId));
+        return actions == null ? List.of() : actions;
+    }
+
     /** 该消息步是否为链首源动作（READ_SQL/MQ_CONSUME）：此类失败没有可续跑的数据。 */
-    private boolean isSourceAction(Long jobId, Integer step) {
+    private boolean isSourceAction(List<Action> chain, Integer step) {
         if (step == null) {
             return false;
         }
-        return actionMapper.selectList(new LambdaQueryWrapper<Action>()
-                        .eq(Action::getJobId, jobId)
-                        .eq(Action::getActionIndex, step))
-                .stream()
-                .anyMatch(a -> a.getType() == ActionKind.READ_SQL || a.getType() == ActionKind.MQ_CONSUME);
+        return chain.stream()
+                .anyMatch(a -> step.equals(a.getActionIndex())
+                        && (a.getType() == ActionKind.READ_SQL || a.getType() == ActionKind.MQ_CONSUME));
+    }
+
+    /**
+     * 这条链上有没有合并动作：有合并时续跑会被拦空批那层挡住、重投不会生效，入口直接拒绝。
+     */
+    private boolean hasMergeAction(List<Action> chain) {
+        return chain.stream().anyMatch(a -> a.getType() == ActionKind.AGGREGATE);
     }
 
     // ---------- 工具 ----------
