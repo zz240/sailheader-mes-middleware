@@ -1,0 +1,34 @@
+@startuml use-cases
+' 源文件。改动后重新生成同目录的 SVG：
+'   java -jar .tools/plantuml.jar -tsvg docs/diagrams/use-cases.puml
+' .tools/ 不进版本库；jar 从 Maven Central 取 net.sourceforge.plantuml:plantuml。
+left to right direction
+skinparam shadowing false
+skinparam packageStyle rectangle
+
+actor "实施工程师" as IE
+actor "运维" as OPS
+actor "外部触发方" as EXT
+
+rectangle "边缘数据网关" {
+  usecase "配数据源与站点" as UC1
+  usecase "建任务与动作链" as UC2
+  usecase "配字段映射" as UC3
+  usecase "校验配置" as UC4
+  usecase "启用 / 停用" as UC5
+  usecase "触发一次运行" as UC6
+  usecase "看消息历史" as UC7
+  usecase "重跑任务 / 断点重投" as UC8
+  usecase "部署与升级" as UC9
+}
+
+IE --> UC1
+IE --> UC2
+IE --> UC3
+IE --> UC4
+IE --> UC5
+OPS --> UC7
+OPS --> UC8
+OPS --> UC9
+EXT --> UC6
+@enduml

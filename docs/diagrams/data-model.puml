@@ -1,0 +1,99 @@
+@startuml data-model
+' 源文件。改动后重新生成同目录的 SVG：
+'   java -jar .tools/plantuml.jar -tsvg docs/diagrams/data-model.puml
+' 只画网关自己的配置库与运行记录；客户库的表属于客户系统，不在这里。
+hide circle
+skinparam shadowing false
+skinparam linetype ortho
+
+entity "site" as site {
+  * id : bigint
+  --
+  name : varchar
+  timezone : varchar
+  api_key : varchar
+}
+
+entity "data_source" as ds {
+  * id : bigint
+  --
+  site_id : bigint
+  name : varchar
+  type : varchar
+  address : varchar
+  addition : json
+}
+
+entity "job" as job {
+  * id : bigint
+  --
+  site_id : bigint
+  name : varchar
+  status : int
+  schedule_type : varchar
+  schedule_time : varchar
+  retry_count : int
+  backoff_ms : bigint
+  last_run_status : varchar
+  last_error : text
+}
+
+entity "job_action" as action {
+  * id : bigint
+  --
+  job_id : bigint
+  action_index : int
+  type : varchar
+  addition : json
+}
+
+entity "job_run" as run {
+  * id : bigint
+  --
+  job_id : bigint
+  status : varchar
+  input_snapshot : mediumtext
+  error : text
+  started_at : timestamp
+  finished_at : timestamp
+}
+
+entity "message_step" as step {
+  * id : bigint
+  --
+  run_id : bigint
+  message_id : varchar
+  step : int
+  status : varchar
+  business_key : varchar
+  attempt : int
+  data_snapshot : mediumtext
+  input_snapshot : mediumtext
+  batch_id : varchar
+  batch_seq : int
+  parent_message_id : varchar
+}
+
+entity "mapping_sample" as sample {
+  * id : bigint
+  --
+  job_id : bigint
+  kind : varchar
+  ref_id : bigint
+  sample_json : text
+}
+
+entity "watermark" as wm {
+  * job_key : varchar
+  --
+  wm_value : bigint
+}
+
+site ||--o{ ds
+site ||--o{ job
+job ||--o{ action
+job ||--o{ run
+job ||--o{ sample
+run ||--o{ step
+@enduml
+

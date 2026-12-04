@@ -1,0 +1,30 @@
+@startuml a4-report
+' 源文件。改动后重新生成同目录的 SVG：
+'   java -jar .tools/plantuml.jar -tsvg docs/diagrams/a4-report.puml
+' .tools/ 不进版本库；jar 从 Maven Central 取 net.sourceforge.plantuml:plantuml。
+title A4 报工与工序进度回传（客户侧 → MES）
+skinparam shadowing false
+autonumber
+
+actor "工位终端" as TERM
+database "客户库" as DB
+participant "边缘网关" as GW
+participant "MES" as MES
+
+alt 变体 A：终端直推
+  TERM -> GW: POST /api/external/jobs/{id}/trigger\nX-API-Key + 报文体
+else 变体 B：写客户库后轮询
+  TERM -> DB: insert MFG_Report
+  GW -> DB: READ_SQL 按水位读新行（FInterID）
+end
+
+GW -> GW: 字段映射，拼业务键 reportKey = FBillNo & FSeq
+GW -> MES: POST /mes/api/report
+
+alt 成功（2xx 且业务码过）
+  GW -> GW: 记成功步；变体 B 这时才提交水位
+else 失败（5xx / 超时 / 业务码不符）
+  GW -> GW: 记 FAILED 步、运行 FAILED、水位不动
+  GW -> GW: 修好后：重跑任务（整批）；没有合并的链可断点重投（单条）
+end
+@enduml
