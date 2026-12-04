@@ -33,7 +33,9 @@
 | 写测试、做评审 | [agents/testing.md](agents/testing.md) 与 [../CODING_STANDARDS.md](../CODING_STANDARDS.md) | 测试规约与代码规范 |
 | 写或改一份文档 | [agents/doc-maintenance.md](agents/doc-maintenance.md) | 改完五步、怎么写、写完自查 |
 | 让 agent 在这个仓库干活 | [../AGENTS.md](../AGENTS.md) | 入口、token 预算、交付流程 |
-| 查外部事实、选型与实测依据 | [research/](research/) | 调研与实测，只读参考 |
+| 查外部事实（Camel / MQ 声明行为） | [research/camel-spring-rabbitmq-declaration-facts.md](research/camel-spring-rabbitmq-declaration-facts.md) | camel 4.10.2 源码核对过的事实，ADR-0010 的依据 |
+| 查映射引擎选型依据 | [research/mapping-framework.md](research/mapping-framework.md) | JSONata / JOLT / AtlasMap 对比，ADR-0005 的依据 |
+| 查一次性评估（当时证据，别当现状） | [research/](research/) 另三份 | 视觉改造工作量、AI 协作选型、token 实测；数字只对当时的提交成立 |
 
 ## 每类文档负责什么
 
