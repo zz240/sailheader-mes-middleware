@@ -1,10 +1,11 @@
-# 真实对接场景目录（供挑选）
+# 候选对接场景目录（已挑选，存档）
 
 > 用途：从工业现场常见的 **MES 对接** 与 **工业互联网对接** 形态里挑出要模拟的场景。
-> 每条给：业务流 / 方向 / 触发与频率 / 数据形态 / **本机替身怎么做** / 检验本产品哪一条 / 已知差距。
-> 挑完（在本文档上标记）我再把选中的写成可跑的场景与配置，逐个做对。
-> **本批已选中并落成规格：** A2 / A3 / A4 / A5 / A7 / B1 / B6 —— 见 [docking-scenarios-spec.md](docking-scenarios-spec.md)（场景靶子 + 替身拓扑 + 数据模型 + 失败面）。
-> 术语以 `GLOSSARY.md` 为准；本产品当前能力边界见 §E，判断依据都带文件与行号。
+> 每条给：业务流 / 方向 / 触发与频率 / 数据形态 / **本机替身怎么做** / 检验本产品哪一条。
+>
+> **这份目录已经用完**：A2 / A3 / A4 / A5 / A7 / B1 / B6 已挑中并落成规格——见 [docking-scenarios-spec.md](docking-scenarios-spec.md)（场景靶子 + 替身拓扑 + 数据模型 + 失败面）。
+> 还在被引用的只剩下面这张清单本身；**产品能力边界已搬到 [known-gaps.md](known-gaps.md)**，不再在这里维护。
+> 术语以 `GLOSSARY.md` 为准。
 
 ## 0. 挑选建议（第一批先做这 6 条）
 
@@ -73,14 +74,9 @@
 | D7 | 日终对账（条数/金额） | 上线后运维第一诉求 | 有消息历史（`/api/history/*`）可查，但没有「对账」这个动作/报表 |
 | D8 | 新旧系统并行与灰度回滚 | 切换期必需 | 可并行跑两条链（可模拟） |
 
-## E. 本产品今天的对接能力边界（事实，带证据）
+## E. 本产品今天的对接能力边界
 
-1. **连接器只有三种**：`HTTP`、`MYSQL`、`RABBITMQ`（`model/DataSourceType.java:4-8`；`DataSourceManager:99-116` 强转 `MysqlDataSourceConfig`）。Kafka / MQTT / OPC UA / SOAP / SFTP 都要新增能力。
-2. **SQL Server 不是加个驱动就行**：`ReadSqlBatcher:83` 拼 `LIMIT`、`StructureProbeService:116` 用 `SELECT * FROM t LIMIT 20`、`ReadOnlySqlValidator:18` 用 `LIMIT 0` 包一层——三处都是 MySQL 方言。驱动本身离线可用（本机 `.m2` 有 `mssql-jdbc-7.4.1.jre8`），但方言要单独一块改动。
-3. **没有数据入站的 HTTP 口**：HTTP 侧只有出站 `HTTP_CALL`；入站只有 `POST /api/external/jobs/{id}/trigger`（带 `X-API-Key`，请求体可作链首输入，`ExternalTriggerController:25-31`、`trigger-flow.md:60-65`）。设备/车间系统想直接 POST 数据进来，走的就是这条，或走 MQ。
-4. **交付语义是至少一次**：推送可能重复，靠目标端业务键或南向幂等键去重（`docs/features/reliability/README.md` 的「交付语义（至少一次）」）。
-5. **未闭环缺陷（会直接影响 A4/D3）**：MQ 入口链的映射步重投会**静默出空**（`docs/flows/reliability-flow.md:178`，状态「待评估」）。现场表现就是「重投看起来成功、下游写库报缺列」——清场前那批配置里 `south-debug` 的 `Field 'order_no' doesn't have a default value` 就是这个现场。
-6. **删任务不删动作行**：`JobService.delete` 只删任务与样例（`JobService.java:55-60`），`job_action` 会留下未删除的残留行——交付清理与配置迁移时要记这一条。
+搬到 [known-gaps.md](known-gaps.md)。那里只维护「今天做不到」和「已知会出错」的清单，修好就删一行；这份目录不再重复记。
 
 ## F. 模拟真实对接的三层做法
 

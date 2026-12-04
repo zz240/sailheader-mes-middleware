@@ -4,32 +4,19 @@
 > 文中「文件+行号」取自本轮读到的版本；凡引用历史实测，均注明当时的验收脚本或测试类。
 > 术语用 `GLOSSARY.md` 的定义；决策依据见 `docs/adr/0011`、`docs/adr/0012`；功能现状见 `docs/features/field-mapping/README.md`。
 
-## 场景说明
+## 这个目录讲什么
 
-字段映射 = **FIELD_MAP 动作**：把动作链上更早某一步的输出，按规则转换成后续动作要消费的目标结构。
-入口只有一个——动作表上的「编辑映射」（`frontend/src/views/JobsView.vue:117`，抽屉在 `:245`；
-新建 FIELD_MAP 也从这里进，`#107` 起旧三栏编辑器已删）；落点 = 一个目标对象（`Map`），
-交给后面的 `HTTP_CALL` / `MQ_PUBLISH` / `WRITE_UPSERT`。
+字段映射 = **FIELD_MAP 动作**：把链上更早某一步的输出，按规则转换成后续动作要消费的目标结构。
+入口只有一个——动作表上的「编辑映射」；落点 = 一个目标对象（`Map`），交给后面的 `HTTP_CALL` / `MQ_PUBLISH` / `WRITE_UPSERT`。
 
-字段映射**按映射形态拆成五份**走查，本文件只讲形态无关的三件事：编辑器怎么装配、校验与保存那道门怎么设、
-规则怎么变成表达式并在消息到达时求值。
+按映射形态拆成四份，本文件只讲形态无关的三件事：编辑器怎么装配、校验与保存那道门怎么设、规则怎么变成表达式并在消息到达时求值。
 
-| 形态 | 场景（入口 → 落点） | 产物文件 |
+| 形态 | 规则形状 | 产物文件 |
 |---|---|---|
-| 标量行 | 一个目标字段一行 → 行级转换（STRING/INT/DATE/ENUM/CONSTANT/INDEX）→ 目标字段 | [scalar-row-mapping.md](scalar-row-mapping.md) |
-| 数组 / 层级 | 数组行选来源数组 + 子行相对路径 + 「外层 · 」引用 → 目标数组 | [array-mapping.md](array-mapping.md) |
-| 拼接 / 片段 | 一个目标字段多段拼起来，每段各挂一个转换（#112） | [concat-part-mapping.md](concat-part-mapping.md) |
+| 标量行 | 一个目标字段一行 → 行级转换（STRING/INT/DATE/ENUM/CONSTANT/INDEX） | [scalar-row-mapping.md](scalar-row-mapping.md) |
+| 数组 / 层级 | 数组行选来源数组 + 子行相对路径 + 「外层」引用 → 目标数组 | [array-mapping.md](array-mapping.md) |
+| 拼接 / 片段 | 一个目标字段多段拼起来，每段各挂一个转换 | [concat-part-mapping.md](concat-part-mapping.md) |
 | 手写表达式 | `mode=EXPRESSION`：整段 JSONata，跳过规则树校验 | [expression-mode.md](expression-mode.md) |
-
-### 交互清单（形态无关的那几条）
-
-| 角色 | 动作 | 触发方式 | 期望结果 |
-|---|---|---|---|
-| 实施工程师 | 打开编辑器 | 动作表「编辑映射」/ 新建 FIELD_MAP 时的「去配字段映射」 | 抽屉里回填这份动作的规则、目标清单、来源样例 |
-| 实施工程师 | 校验草稿 | 抽屉里的「校验配置」 | 问题按行定位 + 编译产物两份文本；**不写库** |
-| 实施工程师 | 保存 | 抽屉里的「保存」（新建时同时创建动作） | 规则落库；只有**错误**拦得住 |
-| 系统 | 编译 | 路由构建期（启用 / 重建 / 启动重载） | `rules` 或 `expression` → JSONata 表达式，构建期一次 |
-| 系统 | 求值 | 消息到达那一步 | 上下文 → 目标对象 |
 
 ## 流程详解
 
@@ -145,15 +132,11 @@ mvn -f spike/pom.xml test -Dtest='JsonataRuleCompilerTest,MappingDraftValidation
 node --experimental-strip-types frontend/src/mapping/checks.ts
 ```
 
-## 建议表
+## 实测结论
 
-> 本表只收**跨形态**的条目；五份形态文件各自还有自己的建议表。各文件里的 `N*` 是**该文件内**的新发现
+> 本表只收**跨形态**的条目；五份形态文件各自还有自己的「实测结论」。各文件里的 `N*` 是**该文件内**的新发现
 > 编号，跨文件不连续（判据：走查只产出文档与建议清单，路由方式见 [../README.md](../README.md) 文末）。
 
 | 现象 | 建议 | 理由 | 类型 | 涉及功能 | 状态 |
 |---|---|---|---|---|---|
-| N1 旧 `docs/flows/transform-flow.md` 的行号（`FieldMappingWorkbench.vue`、`MappingEditor.vue`、`RuleMappingSuggester:25` 等）在 #107/#117 之后大面积失效，一份文件里混着五种映射形态 | 已拆成五份按形态走查 + 本总览；旧文件留导航与旧编号对照，正文不再维护（ADR-0011/0012 对 P9、F1 的引用照对照表仍能落地） | 一张票只动一种形态，读者与实施者都少读一半；行号集中在一处维护 | 文档偏差 | 字段映射 | 已闭环（本轮） |
-| N2 `docs/flows/README.md` 索引里字段映射一行的「涉及的页面/模块」写着**建议面板**——该面板已随 #107 与旧编辑器一起删除，界面上没有建议入口 | 索引改成五个形态各一行（建议器那行注明「当前无 UI 入口」）；总览里同步说清 | 索引是读序第一站，写着不存在的入口会让人去找 | 文档偏差 | 字段映射 | 已闭环（本轮） |
-| N3 `docs/flows/northbound-sync.md:54-55`、`notify-push.md:45-46`、`southbound-sync.md:46-47` 把 `appendFragment` 当成动作类型的注解（「FIELD_MAP（`appendFragment`）」）——它是 `RouteGenerator` 的**私有**路由拼装方法（#145 之后已搬到 `service/ActionFragment.java:52` 的 `append`，由 `RouteGenerator.appendChain:314` 调用），不是动作类型，也不能用来区分动作 | 三份文件里把那处括号删掉或改成「经 `appendChain` → `ActionFragment.append` 拼装」，别让读者以为存在一个叫 `appendFragment` 的动作种类 | 动作类型只有 `ActionKind` 那几种；这类注解会被当成契约抄进新文档 | 文档偏差 | 配置流 / 字段映射 | **本轮已改这三份**（#145 顺手把括号换成新位置：`ActionFragment.java:55` / `:95` / `:133`） |
 | N4 `AGENTS.md` 的 token 预算一节写「最大文件 `frontend/src/mapping/checks.ts`（1610 行）、`MappingDraftValidationServiceTest`（1272 行）」「`MappingRowList.vue`（约 755 行）」——这三份在 #113/#114/#117 之后都长了；本轮按**整文件行数（含空行）**数是 **1706 / 1309 / 775** | 下次动 `AGENTS.md` 时把三个数更新，并注明口径「含空行的整文件行数」：`Get-Content <f> \| Measure-Object -Line` 会**漏掉空行**，同一份文件它数出 1547 / 1118 / 696——口径不写清就会越改越乱 | 预算一节是用来决定「先读哪一份」的，数字错了选文件就错 | 文档偏差 | 字段映射 | 待评估 |
-| N5 「校验不是实时的」（改完行要再点一次「校验配置」，行状态不随编辑失效）是 #98 的决定，但第二轮（#113）之后行上同时挂着前端自己的提醒（清掉的行那条），两种来源的状态容易让人以为已经重新校验过 | 保持现状；已在各形态文件与本总览里写明「行状态只由后端那一次结果给、前端提醒不冒充结论」 | 没跑过的草稿不该冒充跑过 | 文档偏差 | 字段映射 | 已闭环（本轮：写明口径） |

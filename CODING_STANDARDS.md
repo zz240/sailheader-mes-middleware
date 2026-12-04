@@ -19,7 +19,7 @@
 
 ## 后端（`spike/`，Java 21 · Spring Boot 3.4 · Camel 4.10）
 
-- 动作配置类统一「四件套」，参照 [`spike/src/main/java/com/example/edgegateway/config/action/MqPublishConfig.java`](../spike/src/main/java/com/example/edgegateway/config/action/MqPublishConfig.java)：
+- 动作配置类统一「四件套」，参照 [`spike/src/main/java/com/example/edgegateway/config/action/MqPublishConfig.java`](spike/src/main/java/com/example/edgegateway/config/action/MqPublishConfig.java)：
   - `record XxxConfig(...) implements ActionConfig`
   - `static from(Map<String,Object>)`：先 `rejectUnknownKeys`，未知键抛 `IllegalArgumentException("未知字段: " + k)`
   - `validate()`：缺必填、越界时抛**中文** `IllegalArgumentException`
@@ -31,7 +31,7 @@
 ## 前端（`frontend/`，Vue 3 + TS + Vite + Element Plus）
 
 - `<script setup lang="ts">`；页面在 `views/`，可复用件在 `components/`。
-- 颜色、字号、圆角一律引用 [`frontend/src/styles/tokens.css`](../frontend/src/styles/tokens.css) 里的令牌，
+- 颜色、字号、圆角一律引用 [`frontend/src/styles/tokens.css`](frontend/src/styles/tokens.css) 里的令牌，
   **不写死 hex**；不改 Element Plus 组件内部样式去硬压——生产样式里 `!important` 保持 0 处（规则写在 tokens.css 文件头）。
 - 与后端交互的类型集中在 `src/types.ts`。
 

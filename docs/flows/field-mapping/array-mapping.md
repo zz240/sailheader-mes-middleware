@@ -5,43 +5,10 @@
 关联形态：[标量行映射](scalar-row-mapping.md)、[拼接与片段转换](concat-part-mapping.md)、[总览](README.md)；
 术语按 `GLOSSARY.md`（**字段映射规则**、**转换**、**片段转换**、**草稿**、**来源字段样例**、**配置期校验**）。
 
-## 场景说明
+## 这个形态是什么
 
-**业务故事**。上一步动作（`READ_SQL` 读客户 ERP 的 BOM 表、或 `MQ_CONSUME` 收到的报文）输出一份 JSON：
-既有表头字段（`bomNo` / `productCode` / `productName`…），又有一个明细数组（`items`，每个元素是一条用料明细）。
-目标系统（MES）要的不是「一条明细一行」，而是**一张 BOM 带一个明细数组**。实施工程师在字段映射编辑器里：
-
-1. 给目标数组字段 `bom.bomLines` 占**一行**，在这一行上选**来源数组** `items`；
-2. 这一行下面展开**子行**（分组标题「数组元素内」），逐条把明细字段写进数组元素的相对目标字段
-   （`lineNo` / `materialCode` / `qty` …）；
-3. 明细每一行还要带表头的值（比如 `productName`）——子行从左边清单的**「外层」**分组点一项，
-   界面显示「外层 · productName」，规则里存成 `$root.productName`。
-
-**链路形态**：入口 = 动作表上的「编辑映射」（`frontend/src/views/JobsView.vue:112-117`）→ 逐行编辑器
-（数组行 + 子行，`frontend/src/components/FieldMappingWorkbench.vue` 装配，
-`frontend/src/views/JobsView.vue:243-255`）→ 保存 = `POST /api/jobs/{id}/actions` 把 `rules` 落库
-→ 启用建路由时编译成 JSONata（`spike/.../service/ActionFragment.java:58-60`）→ 消息到达时求值
-（`spike/.../mapping/JsonataFieldMapper.java:46-55`）→ 落点 = 目标对象（`Map`），供后续 HTTP/MQ/写库消费。
-
-**「外层」的语义**（本形态最容易填错的一处）：它**始终指这份来源数据的顶层对象**，不是「上一层」、
-不是「父级数组元素」。界面上叫「外层 · 字段名」（`frontend/src/mapping/source-picker.ts:61-62`、
-`frontend/src/mapping/labels.ts:8,12-13,45`），规则里存 `$root.<路径>`（`source-picker.ts:265`），
-编译器还原成 `$s_<step>.<路径>`（`spike/.../mapping/JsonataRuleCompiler.java:313-315`）——
-它是**绝对路径**，跟当前数组元素无关。
-
-### 交互清单
-
-| 角色 | 动作 | 触发方式 | 期望结果 |
-|---|---|---|---|
-| 实施工程师 | 让目标数组字段占一行 | 目标清单里有数组字段（`TargetField.element` 非空）时自动长成组行；清单不全时点「+ 数组映射」手加 | 一行数组映射（`iterate='FOR_EACH'`），值列写「还没选来源数组」 |
-| 实施工程师 | 选来源数组 | 选中数组行 → 左边清单（这一行只给「数组」分组）点一个数组路径 | 行上 = 数组路径；该数组行自动展开并选中第一个空子行 |
-| 实施工程师 | 展开 / 收起子行 | 数组行下面「数组元素内」标题上的「▾ 收起 / ▸ 展开」，或行头「收起全部数组」 | 子行铺出来 / 收起来；问题列表跳行时先自动展开祖先数组行 |
-| 实施工程师 | 加子行 | 数组行上的「+ 子字段」/「+ 行号」 | 多一行子行（目标字段写相对路径）；行号子行取值固定是行号、起始值就地改 |
-| 实施工程师 | 子行取数组元素内的字段 | 选中子行 → 清单「数组元素内」分组点一项 | 行上 = 相对路径（`materialCode`），且**子行不带 `sourceStep`** |
-| 实施工程师 | 子行取外层表头字段 | 选中子行 → 清单「外层」分组点一项 | 行上显示「外层 · 字段名」，规则里 = `$root.<路径>` |
-| 实施工程师 | 校验草稿 | 点顶部「校验配置」 | 问题按「目标字段 + 所属数组行」挂到行上；底部两页给出编译产物（JSONata / 规则 JSON） |
-| 实施工程师 | 保存 | 抽屉「保存」（先自动跑一次校验，**只有错误**拦下并跳到第一条错误行） | `rules` 落库（组节点 + `iterate` + `children`）；被拒时抽屉不关 |
-| 系统 | 编译与求值 | 启用（重建路由）/ 消息到达 | `[ $map($s_1.items, …) ]` 恒为数组；求值出目标对象 |
+目标是数组时：给数组字段占一行、选来源数组，下面展开子行写数组元素内的相对路径。
+最容易填错的是「外层」——它**始终指这份来源数据的顶层对象**，不是「上一层」，也不是父级数组元素：界面上显示「外层 · 字段名」，规则里存 `$root.<路径>`，编译成 `$s_<step>.<路径>`，是绝对路径。
 
 ## 流程详解
 
@@ -106,9 +73,8 @@ sequenceDiagram
 | ⑫ 校验草稿（样例依赖的警告） | 来源路径在不在、必填配没配 | `MappingDraftValidationService.java:119-130` → `spike/.../service/MappingSampleChecks.java:69-79,91-101` | `unknownSources` / `missingRequiredTargets` / `RuleScope`（`MappingSampleChecks.java:184-217`） | 相对路径补上组节点的来源数组再查（`MappingSampleChecks.java:205-210,227-237`）；`$root.` 去掉前缀按绝对查 | 全是警告，一条都不拦保存（`MappingSampleChecks.java:36-38`） |
 | ⑬ 编译产物 | 草稿编成 JSONata 文本 | `MappingDraftValidationService.java:176-194` → `JsonataRuleCompiler.java:36-48,127-164` | `compile` / `groupExpr` | `List<FieldMappingRule>` → `[ $map($s_1.items, function($g0, $i0) { {…} }) ]` | 编不出来补一条错误（`MappingDraftValidationService.java:184-189`） |
 | ⑭ 保存 | 同一份 rules 落库 | `frontend/src/views/JobsView.vue:340-357` → `POST /api/jobs/{id}/actions` → `FieldMappingConfig.validate()`（`FieldMappingConfig.java:67-75`） | `validate` / `problems` | 前端行 → `ruleFromRow`（顶层写 `sourceStep`，子规则不带，`rows.ts:131-171`）→ `rules` | 400 带上全部结构问题（`；` 连接），抽屉不关（`JobsView.vue:361` 注释所在分支） |
-| ⑮ 映射历史沉淀 | 组行落库 | `spike/.../service/ActionService.java:157-163` → `MappingHistoryService.java:59-74` | `recordFromAction` / `upsert`（`:130-155`） | 只遍历**顶层**规则：组行按「数组路径 → 目标数组」入历史，`children` 一条都不入 | 链上还没有读入口时整份跳过（`MappingHistoryService.java:64-68`） |
-| ⑯ 编译（路由构建期） | 启用时把规则编成表达式 | `service/ActionFragment.java:58-60`（FIELD_MAP 那段片段） | `JsonataFieldMapper(rules)` → `JsonataRuleCompiler.compile`（`JsonataFieldMapper.java:21-22`） | `rules` → dashjoin JSONata 实例（跨消息复用） | 编译失败 → 使路由构建/启用失败 |
-| ⑰ 求值 | 消息到达时按上下文求值 | `JsonataFieldMapper.java:46-55` | `apply(context)`；`frame.bind("s_"+step, …)`（`:53`） | 上下文 `Map<Integer,Object>` → 目标对象；`$g0`/`$i0` 由 `$map` 逐元素提供 | 求值异常 → 该消息步失败（落消息历史） |
+| ⑮ 编译（路由构建期） | 启用时把规则编成表达式 | `service/ActionFragment.java:58-60`（FIELD_MAP 那段片段） | `JsonataFieldMapper(rules)` → `JsonataRuleCompiler.compile`（`JsonataFieldMapper.java:21-22`） | `rules` → dashjoin JSONata 实例（跨消息复用） | 编译失败 → 使路由构建/启用失败 |
+| ⑯ 求值 | 消息到达时按上下文求值 | `JsonataFieldMapper.java:46-55` | `apply(context)`；`frame.bind("s_"+step, …)`（`:53`） | 上下文 `Map<Integer,Object>` → 目标对象；`$g0`/`$i0` 由 `$map` 逐元素提供 | 求值异常 → 该消息步失败（落消息历史） |
 
 #### 三种来源写法对照表（界面 ↔ 规则 `source` ↔ 编译产物）
 
@@ -144,7 +110,7 @@ sequenceDiagram
    `indexExpr` 的 `base = startAt == null ? 1 : startAt`、返回 `"$i" + (depth-1) + " + " + base`
    （`JsonataRuleCompiler.java:321-325`）；界面同一口径（`labels.ts:39-41` 读作「行号 · 从 N 起」，
    `MappingIndexParams.vue:21-23` 把空归一成 1）。**注意**：类注释里写的 `$i<d> + (startAt-1)`
-   （`JsonataRuleCompiler.java:23`）与实现不一致，见建议表 N6。
+   （`JsonataRuleCompiler.java:23`）与实现不一致，见「实测结论」N6。
 6. **`$index` 只在数组元素里有意义，压在两处**：结构校验 `depth == 0` 时拒 INDEX（`FieldMappingConfig.java:239-241`），
    组内还要求 `source` 恰好是 `$index`（`:241-243`）；界面把顶层行的「行号」置灰并写明理由
    （`frontend/src/mapping/transforms.ts:51-64`）。拼接里的行号片段同理（`JsonataRuleCompiler.java:249-255`、
@@ -158,7 +124,7 @@ sequenceDiagram
    （`rows.ts:141,165-168`），填来源时元素字段与外层引用都不存步骤（`source-picker.ts:266-268`）。
 9. **组节点的 `source` 只查「非空」**：`FieldMappingConfig.java:226-228`。也就是说「数组行的来源必须是一个
    数组」这条只在界面挡（`source-picker.ts:253-256`）——绕过界面（手写规则 JSON / 存量配置）能存下
-   `$map(<非数组路径>, …)`，见建议表 N3。
+   `$map(<非数组路径>, …)`，见「实测结论」N3。
 10. **组节点的 `transform` 不参与编译**：编译器只认组节点的 `children`（`JsonataRuleCompiler.java:141-142`），
     所以组行上的日期/枚举参数没有意义，样例检查也明确不看组节点（`MappingSampleChecks.java:317-322`）。
 11. **路径口径去 `[0]`**：来源样例给的是探测路径（`items[0].materialCode`），草稿里的子行写相对路径；
@@ -305,7 +271,6 @@ curl -X POST http://localhost:8080/api/jobs/{id}/actions -H "Content-Type: appli
 cd spike
 mvn -Dtest=MappingDraftValidationServiceTest test
 mvn -Dtest=JsonataRuleCompilerTest test
-mvn -Dtest=MappingHistoryServiceTest test
 
 # 4) 前端纯逻辑检查（不需要 Vue 运行时）
 node --experimental-strip-types frontend/src/mapping/checks.ts
@@ -318,16 +283,13 @@ curl -X POST http://localhost:8080/api/actions/{id}/probe-target -H "Content-Typ
 要看运行时目标报文：跑一条「读源 → FIELD_MAP → HTTP_CALL(本地 mock)」的链路，核对接到的 `bomLines` 每行
 字段（历史脚本 `tools/ui/array-mapping-101.cjs` 就是这么核的，本轮未运行）。
 
-## 建议表
+## 实测结论
 
 | 现象 | 建议 | 理由 | 类型 | 涉及功能 | 状态 |
 |---|---|---|---|---|---|
 | **P9**（迁自旧 `transform-flow.md` 建议表；该文件已改成导航页，编号对照见 [transform-flow.md](../transform-flow.md)）组内只能引用当前层 `$g<depth-1>` 或 `$root`（顶层根）——**中间层组的元素无法被更内层引用**（本轮核对：`JsonataRuleCompiler.java:150-172,317` 与 `:313-315`） | 待评估：精确化文档边界（"深层任意重排"的确切成因）或扩展变量绑定 | 与 `features/field-mapping` 已知限制对应，但现有描述不够精确 | 文档偏差 | 字段映射 · 数组层级 | 待评估 |
-| **T37 约定**（迁自旧 `transform-flow.md` 建议表）映射历史对组规则：组行落库、INDEX 子规则不入库 | 保持现状，已在文档注明（`features/field-mapping` 已知限制，T37 约定） | T37 约定 | 文档偏差 | 字段映射 · 数组层级 | 已闭环 |
-| **已知限制 · 本形态表述**（迁自旧 `transform-flow.md` 建议表）深层数组任意重排仍建议走 `mode:EXPRESSION` | 已在文档注明（`features/field-mapping` 已知限制："数组迭代段 + 相对路径"边界）；本形态里的具体表现是**来源清单只给第一层元素字段**（`source-picker.ts:85-89,156`），嵌套数组的子行只能手写 JSONata | 层级路径支持有限 | 业务改进 | 字段映射 · 数组层级 | 已闭环 |
 | **N1** `source` 写成 `$index` 但 `transform` 不是 INDEX 时，**没有任何一处**拦：结构校验只要求来源非空（`FieldMappingConfig.java:266-269`），界面读配置时把 `source='$index'` 显示成「行号 · 从 N 起」（`editor-model.ts:264-273`、`labels.ts:39-41`），保存又原样写回（`rows.ts:137` 只按 `transform` 分支），编译出来是 `$s_1.$index` / `$g0.$index` 这样一个取不到任何字段的表达式 | 待评估：读入时按 `$index` 归一（像 `rows.ts:111-112` 那样），或在结构校验里加一条「非 INDEX 转换不得以 `$index` 为来源」 | `$index` 只在行号语义里成立；这种形状只能由手写规则 JSON 造出来（界面两条路都会清掉：`transforms.ts:164-169` 换转换时清、`source-picker.ts:347-358` 加行时固定 INDEX），所以是校验缺口而非日常使用中会碰到的问题 | 缺陷 | 字段映射 · 数组层级 | 待评估 |
-| **N2** 迁移条目 T37 的表述是「组行落库、**INDEX 子规则**不入库」，但本轮读到 `recordFromAction` 只遍历**顶层**规则（`MappingHistoryService.java:71-73`），**所有**组内子规则（元素字段、外层引用、行号）一条都不入历史；用例也只断言组行那一条（`MappingHistoryServiceTest.java:189-214`） | 待评估：把 `features/field-mapping` 已知限制那条改成「组行落库，组内子规则一律不入库（含 INDEX）」，或在实现里真的递归入历史 | 现行文档只提 INDEX，会让人以为元素字段已经在历史里、能参与建议器的历史复用 | 文档偏差 | 字段映射 · 数组层级 | 待评估 |
 | **N3** 「数组行的来源必须是一个数组」只在界面挡（`source-picker.ts:253-256`），结构校验对组节点的来源只查非空（`FieldMappingConfig.java:226-228`）——手写规则 JSON 能存下 `$map(<非数组路径>, …)` | 待评估：结构校验加一条需要样例的形状提示（样例里以该路径开头的元素字段存不存在），或明确记为已知限制 | 与 `docs/features/field-mapping/README.md:108`（源里数组必须是真数组）是同一类问题的两个方向：那边是源形状，这边是配置形状 | 设计改进 | 字段映射 · 数组层级 | 待评估 |
 | **N4** 目标字段补全对嵌套数组**会往下展开**（`editor-model.ts:115-131` 的 `elementPaths` 递归），而来源清单只给第一层元素字段（`source-picker.ts:85-89,156`）——子行选了一个嵌套元素目标路径（如 `parts.code`）时，「数组元素内」这一组里没有任何一项能填它 | 待评估：两边取同一种深度口径（补全也只给第一层，或来源清单在嵌套时给出提示「深层重排请走手写 JSONata」） | 当前是「清单里有这个目标字段、却是死路」的体验，容易让人以为字段丢了 | 设计改进 | 字段映射 · 数组层级 | 待评估 |
-| **N5** `frontend/src/mapping/labels.ts:12-13` 的注释仍写着「（`docs/flows/transform-flow.md` P9）」，而本次拆分后 `transform-flow.md` 只留导航与旧编号对照（`docs/flows/README.md:27`），P9 的正文搬到本文件 | 待评估：注释改指 `docs/flows/field-mapping/array-mapping.md`（建议表 P9） | 指针指到只留导航的文件，等于下次走查又得重找一遍 | 文档偏差 | 字段映射 · 数组层级 | 待评估 |
+| **N5** `frontend/src/mapping/labels.ts:12-13` 的注释仍写着「（`docs/flows/transform-flow.md` P9）」，而本次拆分后 `transform-flow.md` 只留导航与旧编号对照（`docs/flows/README.md:27`），P9 的正文搬到本文件 | 待评估：注释改指 `docs/flows/field-mapping/array-mapping.md`（实测结论 P9） | 指针指到只留导航的文件，等于下次走查又得重找一遍 | 文档偏差 | 字段映射 · 数组层级 | 待评估 |
 | **N6** `JsonataRuleCompiler` 类注释写「INDEX → `$i<d> + (startAt-1)`」（`JsonataRuleCompiler.java:23`），实现是 `$i<depth-1> + startAt`（`indexExpr`，`:321-325`）：`startAt=1` 时产物是 `$i0 + 1`（`JsonataRuleCompilerTest.java:115-116` 的断言、`labels.ts:39-41` 的界面文案都按「从 1 起」） | 待评估：把类注释改成 `$i<d-1> + startAt`（与实现、界面、用例三处一致） | 照注释推语义会以为起始值要减 1，排查行号差一位时会走错方向 | 文档偏差 | 字段映射 · 数组层级 | 待评估 |

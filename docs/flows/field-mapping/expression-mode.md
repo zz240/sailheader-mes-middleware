@@ -3,47 +3,9 @@
 > 本轮（#117 重构后）走查只读当前工作树代码，未运行任何测试或真机脚本；行号取自本轮读到的版本。
 > 凡引用历史实测，均注明当时的验收脚本或测试类。术语用 `GLOSSARY.md`，决策依据见 `docs/adr/0011-field-mapping-editor-rework.md`。
 
-## 场景说明
+## 这个形态是什么
 
-字段映射编辑器有**两边**：默认那一边是逐行配置（一行一个目标字段、一行一个转换，产出 `rules[]`），
-另一边是**手写 JSONata**——写**一整段表达式**，保存成 `{mode:'EXPRESSION', expression, rules:[]}`
-（`frontend/src/mapping/expression.ts:42-44`、`config/action/FieldMappingConfig.java:20-23`）。
-
-业务故事：ERP 制品里 `items` 数组要变成 BOM 的 `bomLines`，可**目标数组的顺序、层级、元素个数与来源完全对不上**
-（来源两层数组压成一层、要按某个字段分组、行号要重算、某几行要丢掉）。逐行配置表达的层级是
-「数组迭代段 + 相对路径」（`docs/features/field-mapping/README.md:104`），嵌套数组不做（同文件 `:106`），
-表单里没有地方放 `$map` 套 `$map`。于是实施工程师点顶部那个不显眼的文字按钮「高级：手写 JSONata」，
-把整段表达式写进去——**这是界面上唯一会出现 `$` 的地方**
-（`frontend/src/components/MappingExpressionEditor.vue:52-58`；ADR-0011 第 13 条，`docs/adr/0011-field-mapping-editor-rework.md:84-91`），
-也是**深层数组任意重排的唯一出路**。
-
-这条路与逐行配置的**数据格式是同一份**（`{mode? / expression? / rules[]}`，ADR-0011 第 2 条），
-所以随时能来回切；后端按 `mode` 分岔，EXPRESSION 下**跳过规则树那一整套校验**
-（`service/MappingDraftValidationService.java:213-215`、`config/action/FieldMappingConfig.java:89-94`）。
-
-### 交互清单
-
-| 角色 | 动作 | 触发方式 | 期望结果 |
-|---|---|---|---|
-| 实施工程师 | 切到手写这一边 | 顶部「高级：手写 JSONata」文字按钮（逐行那边才显示） | 确认框说清两件事，确认后整块换成表达式文本框 |
-| 实施工程师 | 写表达式 | 文本框 `v-model` | 每一笔原样交给工作台那唯一一份副本；键盘一个键都不抢 |
-| 实施工程师 | 校验配置 | 抽屉顶部「校验配置」 | 发出去的草稿就是保存会写出去的那一份（`{mode:'EXPRESSION', expression, rules:[]}`）；问题按错误 / 警告列在表达式下面（没有「哪一行」可言） |
-| 实施工程师 | 保存 | 抽屉顶部「保存」 | 空表达式先被本地拦一句；否则落库成 `{mode, expression, rules:[]}`，并在任务已启用时触发路由重建 |
-| 实施工程师 | 打开一个已是 EXPRESSION 的动作 | 动作表「编辑映射」 | **直接进手写这一边**，表达式回填（不再只给一条「这一轮看不了它」的警告） |
-| 实施工程师 | 切回逐行配置 | 手写这一边的「切回逐行配置」 | 确认框说清「保存时规则树会替换掉这份表达式」；切回后行列表上一条常驻提示；保存前再确认一次 |
-| 系统 | 编译 | 启用 / 重建 / 启动重载时重建路由 | EXPRESSION 直接拿 `expression` 当表达式交给 JSONata 引擎（不经过规则树编译器） |
-| 系统 | 求值 | 消息到达 FIELD_MAP 那一步 | 上下文各步骤绑成 `$s_<step>`，整段表达式求值 → 目标对象 |
-
-### 本形态的两条硬边界（来自功能现状的「已知限制」）
-
-- **层级路径只支持「数组迭代段 + 相对路径」**（`docs/features/field-mapping/README.md:104`）：逐行那一边的
-  数组能力止步于「一层 `$map` + 元素内相对路径 + 外层 `$root` 引用」，中间层元素引用不到
-  （编译器的组变量边界，见 [数组 / 层级映射](array-mapping.md) 的 P9）；
-- **嵌套数组不做**（同文件 `:106`）：数组元素里还有数组时，表单没有第二层的表达方式。
-
-两条合起来就是场景说明里那句话的成因：**深层数组的任意重排只能走这条路**
-（`docs/features/field-mapping/README.md:57` 也记着同一句话——#111 的日期格式手输就是为了不让人因为「挑不到格式」
-而整行走手写，把这条通道留给深层重排）。
+`mode=EXPRESSION`：整段手写 JSONata，跳过规则树的结构校验。它是深层重排的逃生通道，常规场景不需要。
 
 ## 流程详解
 
@@ -103,7 +65,7 @@ sequenceDiagram
 | 12 构建期编译 | 启用 / 重建 / 启动重载时建路由 | `service/RouteRegistry.java:46-63`（`:56` `routeGenerator.build`）→ `service/RouteGenerator.java:306`（`appendChain`）→ `service/ActionFragment.java:52`（`append`）→ `:58-60` | `fromExpression`（`JsonataFieldMapper.java:26-31`） | `expression` 文本 → dashjoin `Jsonata` 实例（构建期一次，跨消息复用） | 编译失败 → `IllegalArgumentException("字段映射编译失败: …")`（`:37-39`），被 `RouteRegistry.java:60-63` 与 `RouteLifecycle.java:70-72` 包一层后任务自动停用（见 N2） |
 | 13 运行期求值 | 消息到达那一步 | `mapping/JsonataFieldMapper.java:42-56` | `apply` | 上下文 `Map<Integer,Object>` → 规范化 → 绑定 `s_<step>` → 目标对象 | 求值抛错 → 任务那一步 FAILED（历史实测同形：`RouteGeneratorBatchTest.java:120-139` 用手写表达式里的 `$error('boom on batch2')` 断言批失败不推水位） |
 
-## 关键实现
+### 关键实现
 
 1. **mode 判定「不是 EXPRESSION 就当 RULES」**：后端 `problems()` 只看 `"EXPRESSION".equals(mode)`
    （`config/action/FieldMappingConfig.java:89`），草稿校验的分岔也是 `!"EXPRESSION".equals(config.mode())`
@@ -221,11 +183,10 @@ node --experimental-strip-types frontend/src/mapping/checks.ts
 node tools/ui/keyboard-narrow-screen-106.cjs
 ```
 
-## 建议表
+## 实测结论
 
 | 现象 | 建议 | 理由 | 类型 | 涉及功能 | 状态 |
 |---|---|---|---|---|---|
-| **搬迁**（原 `docs/flows/transform-flow.md` 建议表原样搬来）：深层数组任意重排仍建议走 `mode:EXPRESSION` | 已在文档注明（`features/field-mapping` 已知限制："数组迭代段 + 相对路径"边界） | 层级路径支持有限 | 业务改进 | 字段映射 | 已闭环 |
 | N1 手写表达式在草稿校验与保存两道门上**从不编译**：`MappingDraftValidationService.compile` 在 EXPRESSION 下把文本原样当产物返回（`:192-193`），`FieldMappingConfig.problems()` 只看非空（`:88-92`），于是语法错的表达式能存进库、编辑器还显示「没有发现问题」，首次发现推迟到启用重建路由（`service/ActionFragment.java:58-60` → `JsonataFieldMapper.java:33-40`） | 在草稿校验这条路上对手写表达式做一次**解析级**试跑（`Jsonata.jsonata(expr)` 只建 AST 不求值，仍不碰 ADR-0011 第 9 条「不做值的试算」），解析失败按一条 `target=null` 的错误报出来 | 规则树那一边的编译错早已前移到 `problems()`（#113 的取向是「门和事实一致」）；手写这一边是同一道门上唯一的例外，代价是配好一段坏表达式要等到启用才失败、且报错信息还被包了两层（N2） | 缺陷 | 字段映射 / 表达式模式 | 待评估 |
 | N2 构建期编译失败的信息在两层包装后只剩 jobId：`RouteRegistry.java:60-63` 包成「注册路由失败: {jobId}」，`RouteLifecycle.java:70-72` 再包成「…任务已自动停用: …」写进 `job.lastError`（`:80-86`），原始那句「字段映射编译失败: …」只在 cause 链里 | `autoDisable` 落 `lastError` 时带上 cause 链的第一句（或在 `RouteRegistry` 里让 `IllegalArgumentException` 原样透出），让「哪一段表达式坏了」能直接在任务列表看到 | `job.lastError` 是任务列表 / 详情唯一可见的失败原因（`RouteLifecycle.java:76-79` 的注释就是这么写的），现在它写的是 jobId，等于把线索丢了 | 缺陷 | 字段映射 / 路由重建 | 待评估 |
 | N3 界面与功能文档说这条路的判断是「这段表达式能不能跑」（`expression.ts:57-60`、`MappingExpressionEditor.vue:72-74`「判断只看它跑不跑得起来」、`docs/features/field-mapping/README.md:55`），实际后端只判非空（`FieldMappingConfig.java:89-93`）——ADR-0011 第 13 条自己写的是「`problems()` 在 EXPRESSION 下只看表达式非空」（`docs/adr/0011-field-mapping-editor-rework.md:87-88`） | 先把三处用户可见文案改成「这条路不做逐行那些检查，只要求表达式非空」，或在 N1 落地后再保留「能不能跑」的说法 | 界面上对外承诺的判据比后端实际做的强，用户会以为点过「校验配置」就等于表达式被验过——这正好放大了 N1 | 文档偏差 | 字段映射 / 表达式模式 | 待评估 |

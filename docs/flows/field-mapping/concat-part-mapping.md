@@ -6,38 +6,9 @@
 本文件只讲「一个目标字段由多段拼起来」这一种形态；数组行 / 组节点本身的展开、`$root` 跨层引用、
 手写 JSONata 在各自文件里。
 
-## 场景说明
+## 这个形态是什么
 
-客户的 `bomNo` 在 MES 那边要的是 `BOM-20260821-0001` 这样的复合值，而来源侧是三个彼此独立的字段
-（物料编码、创建时间、单位）。整行走手写 JSONata 能做到，但那条路是给深层重排准备的（见
-[手写表达式](expression-mode.md)），实施工程师需要的只是「把几段拼起来，其中某一段顺手加工一下」。
-
-于是有了本形态：**一行一个「值」格 = 这一行的 `transform` 是 `CONCAT`，行里挂着有序的 `parts`（片段），
-每个片段自己再挂一个转换**（#112 起）。片段能挂的转换是**六选一**：常量、直接取值、数字转换、日期格式化、
-枚举映射、行号（`frontend/src/mapping/parts.ts:27`）。界面上片段是「值」那一列里的一串小块
-（`MappingRowList.vue:499-514`），点一下就地展开这个片段的参数面板（`MappingRowList.vue:645-722`）。
-
-两条边界决定了整个设计：
-
-- **一个片段只能挂一个转换，深度锁死一层**——片段里不能再放拼接、也不能放数组迭代。理由直接写在存储形状
-  与代码注释里：不给拼接是因为拼接是结合的、摊平即可；不给数组迭代是因为它会改变片段数量
-  （`JsonataRuleCompiler.java:230-231`，`docs/adr/0012-field-mapping-editor-round-two.md` 决策 1）。
-  六选一那个下拉里没有第二层的入口，`partExpr` 里也没有嵌套分支。
-- **存储形状第一次变化**（ADR-0012 决策 1）：老形状是加工片段的退化情形，**读取兼容、不做数据迁移**，
-  老配置打开 → 保存 → 编译产物逐字节不变（`docs/features/field-mapping/README.md:63`）。
-
-### 交互清单
-
-| 角色 | 动作 | 触发方式 | 期望结果 |
-|---|---|---|---|
-| 实施工程师 | 把这一行的取值方式选成「拼接」 | 行上「值」列的转换下拉（`transforms.ts:154-155`） | `row.transform = 'CONCAT'`，`parts` 为空数组——**不会自动补一个片段**，要自己点「加片段」 |
-| 实施工程师 | 加一个片段 | 片段面板底部「加片段」（`MappingRowList.vue:713-715`） | 追加一个空片段；顶层默认是常量片段，数组子行默认是取值片段（`MappingRowList.vue:309`） |
-| 实施工程师 | 给这段挂一个转换 | 片段那一行的六选一下拉（`MappingRowList.vue:648-662`） | 参数跟着换、旧的清掉；顶层拼接行上「行号」置灰并写明原因（`parts.ts:139-143`） |
-| 实施工程师 | 就地改片段参数 | 日期面板 / 枚举表 / 起始值输入框（与行级**同一套组件**，`:687-711`） | 写回片段自己那一格（`part.datePattern` / `part.enumMap` / `part.startAt`） |
-| 实施工程师 | 按来源名字一键填空白片段 | 「自动匹配同名」（`fast-config.ts:610-627`） | 只往**等路径**的片段里填，且只填**路径那一格**，片段上已配好的转换与参数留着 |
-| 实施工程师 | 校验草稿 | 「校验配置」→ `POST /api/field-mapping-editor/validate`（`FieldMappingEditorController.java:69`） | 问题列表 + 编译产物；片段上的问题带「拼接第 N 个片段：…」 |
-| 实施工程师 | 保存 | 动作保存（后端 `FieldMappingConfig.validate()`） | 结构错 400（`；` 连接全部问题）；警告不拦（`MappingDraftValidationService.java:80-88`） |
-| 系统 | 编译 + 求值 | 启用重建路由时编译一次；消息到达时求值 | 编译成 `A & B & C` 串；`JsonataFieldMapper.apply` 绑定 `$s_<step>` / `$g<d>` / `$i<d>` 求值 |
+一个目标字段由多段拼起来，每段各挂一个片段转换（常量 / 取值 / 行号 / 日期 / 数字 / 枚举），编译成 `& ` 表达式。
 
 ## 流程详解
 
@@ -82,7 +53,7 @@ sequenceDiagram
 | 环节 | 业务动作 | 入口（文件+行号） | 关键类方法 | 数据形态变化 | 错误处理 |
 |---|---|---|---|---|---|
 | 1 选 CONCAT | 把这一行的取值方式选成「拼接」 | `frontend/src/mapping/transforms.ts:154-155`（`applyTransform` 的 CONCAT 分支） | `applyTransform` | `row.transform = 'CONCAT'`；`parts` 取 `params.parts`，否则「上一行也是 CONCAT 就留着，不然给空数组」 | 无；空 `parts` 由后端报「CONCAT 转换需要 parts 片段」（`FieldMappingConfig.java:287-289`），前端 `isRowConfigured` 先把它挡在规则之外（`rows.ts:199-202`） |
-| 2 加片段 | 拼接里追加一段 | `MappingRowList.vue:308-311`（`addPart`）→ 按钮 `:713-715` | `addPart` | `row.parts` 追加 `{type: inArray ? 'path' : 'const', value: ''}`；同时 `markHumanEdited` 摘掉「自动」标记 | 无。顶层默认给**常量**片段、数组子行默认给**取值**片段（这一条与「自动匹配」的交互见建议表 N5） |
+| 2 加片段 | 拼接里追加一段 | `MappingRowList.vue:308-311`（`addPart`）→ 按钮 `:713-715` | `addPart` | `row.parts` 追加 `{type: inArray ? 'path' : 'const', value: ''}`；同时 `markHumanEdited` 摘掉「自动」标记 | 无。顶层默认给**常量**片段、数组子行默认给**取值**片段（这一条与「自动匹配」的交互见「实测结论」N5） |
 | 3a 片段挂「常量」 | 这一段是写死的字面量 | 下拉 `MappingRowList.vue:648-662`；值输入框 `:663-669` | `choosePartKind` → `applyPartKind`（`parts.ts:100-104`） | 片段变 `{type:'const', value:''}`，路径清空、参数一并清掉 | 常量片段值为空串时，编译成 `""`（不报错），样例检查报「拼接里有 N 个空片段」（`MappingSampleChecks.java:436-439`） |
 | 3b 片段挂「直接取值」 | 这一段原样取一个来源字段 | 同一处下拉；路径选择框 `:670-681` | `applyPartKind` 的 default 分支（`parts.ts:124-128`） | `{type:'path', value:'<路径>'}`；`kind === 'STRING'` 时**不写** `transform`（老形状就是这样） | 没写 `path` 时结构校验报「拼接第 N 个片段：缺少来源字段 path」（`FieldMappingConfig.java:311-313`） |
 | 3c 片段挂「数字转换」 | 这一段取回来再转成数字 | 同上 | `applyPartKind`（`parts.ts:124-128`，`kind === 'INT'` 写 `transform`） | `{path, transform:'INT'}` | 运行时 `$number("abc")` 会抛异常导致任务 FAILED（历史结论，来源：旧走查 P8 / ADR-0012 决策 8） |
@@ -269,20 +240,17 @@ mvn -f spike/pom.xml test -Dtest=JsonataRuleCompilerTest,MappingDraftValidationS
 （需要前端 dev server + 后端 + 可编辑的 `FIELD_MAP` 动作）。全量 `mvn test` 与 `tools/ui/*.cjs`
 按仓库惯例留到收尾各跑一次（`AGENTS.md` 的「命令归一、输出限量」）。
 
-## 建议表
+## 实测结论
 
 搬迁说明：`docs/flows/transform-flow.md` 的正文在本轮工作树里已被 #117 换成导航页
 （现在只剩 35 行导航与旧编号对照），所以下面 M 开头的搬迁条目核对的是 **git 历史里的旧正文**
-（`git diff -- docs/flows/transform-flow.md` 能看到删掉的 101 行）。旧正文的建议表里**没有**一条属于本形态：
+（`git diff -- docs/flows/transform-flow.md` 能看到删掉的 101 行）。旧正文的建议里**没有**一条属于本形态：
 `C6` / `P6` / `P7` / `P8` 是标量行、`P9` 与「映射历史 INDEX 子规则不入库」是数组、`F1` 与 `F2/F6`–`F9`
 它们各自搬到 [标量行映射](scalar-row-mapping.md)、[数组 / 层级映射](array-mapping.md)，本文件只交叉引用。属于本形态的既有结论是旧正文里的
 「关键实现」一行与「覆盖样例」一行，以及散在功能页与测试里的空片段口径，即 M1–M3。
 
 | 现象 | 建议 | 理由 | 类型 | 涉及功能 | 状态 |
 |---|---|---|---|---|---|
-| **M1** 旧走查把 #112 只记成一行覆盖样例：「拼接片段上的五种片段转换（#112：直接取值 / 数字转换 / 日期格式化 / 枚举映射 / 行号）」（旧正文「测试数据与造数指导」末行），没有本形态的独立走查 | 已按映射形态拆出本文件，覆盖结论保留在「测试数据与造数指导」表里；事实由 `JsonataRuleCompilerTest.concatPartsCarryTheirOwnTransform` 与 `MappingDraftValidationServiceTest.validPartTransformsAreAccepted` 佐证 | 「一行一个目标字段」与「一段一个片段转换」是两种不同的配置心智，混在一个文件里读不出边界 | 文档偏差 | 字段映射 | 已闭环 |
-| **M2** 旧正文「关键实现」只有一句「`&`（CONCAT）」，`&` 与 `+` 同级左结合、行号片段必须加括号这条最常见的问题没写 | 已迁到本文件「关键实现」首条，并给出编译处行号（`JsonataRuleCompiler.java:256-259`）与用例（`JsonataRuleCompilerTest.java:522-524`） | 不加括号整条拼接一执行就抛错，而产物面板上看不出问题 | 文档偏差 | 字段映射 | 已闭环 |
-| **M3** 空片段那条警告的口径（#104 起就有）散在功能页与测试里，旧走查没搬：`parts` 里有空串常量片段、或路径片段的值是空白 → 警告；行号片段不算空（#112） | 已迁到本文件「关键实现」与「失败样例」，标明「只看值那一格」的判据在 `MappingSampleChecks.java:436-446` | 这条是配置错了却全绿的主要路径（编译出来是空字符串，看着像配了） | 文档偏差 | 字段映射 | 已闭环 |
 | **N1** `docs/features/field-mapping/README.md:42` 把「空片段」写成功「`parts` 里有空串常量片段，或路径片段没写 `path`」——「没写 `path`」在实现里指**值是空白**（`MappingSampleChecks.java:441-442` 要 `path` 键在），**键整个缺失**是结构错（`FieldMappingConfig.java:311-313`），不算那条警告 | 把功能页那一句改成「路径片段的 `path` 是空串或只有空白」；键缺失那种另有错误那条 | 措辞含糊会让人以为键缺失也走警告，而那种形状保存就被 400 拦下（`MappingDraftValidationServiceTest:551-566` 正是为这条歧义写的） | 文档偏差 | 字段映射 | 待评估 |
 | **N2** 片段上的 `startAt` 是非数字（如 `"abc"`）时**静默按 1 编译**：`startAtOf` 认不出返回 `null`（`JsonataRuleCompiler.java:287-296`）→ `indexExpr` 取默认 1（`:321-325`）；结构校验对行号片段只查位置、不查 `startAt`（`FieldMappingConfig.java:314-318`），一条问题都不报 | 结构校验补一条「起始值不是整数」（与日期格式串同档：配置期错误）；或明确文档写「认不出的起始值按 1」 | 对照行级：`startAt` 在 `FieldMappingRule.java:57` 就 `Integer.valueOf`，非法值会让整份草稿读不出来（`MappingDraftValidationService.java:67-70`）——同一份配置里两处一个硬报一个静默 | 缺陷 | 字段映射 | 待评估 |
 | **N3** 片段级枚举面板给了「按样例补全」按钮（`MappingRowList.vue:698` 传 `sample-field`，`MappingEnumParams.vue:59-66` 算缺哪些键），但校验器**不按样例检查片段枚举覆盖**（`MappingSampleChecks.java:267-270` 只看 `rule.enumMap()`） | 要么把片段枚举也接进 `collectUncoveredEnumValues`（问题定位得能带片段序号），要么在片段面板上说明「这里不会按样例提醒」 | 现在同一件事：界面用样例提示用户补全，校验结果里却一个字不说，用户会以为覆盖齐了；功能页已把「不查」记为取舍（`README.md:115`），但界面没体现 | 设计改进 | 字段映射 | 待评估 |

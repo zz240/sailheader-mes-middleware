@@ -1,58 +1,74 @@
-# 数据流走查地图（场景索引）
+# 数据流走查：一条流程跑到哪些类
 
-本目录是 `docs/` 下的"业务 ↔ 代码"走查地图。做法：从项目**代码与文档**归纳可独立走查的业务流程（场景），
-每个场景一个产出文件（固定六段：场景说明 / 流程详解（含时序图）/ 测试环境 / 测试数据与造数指导 / 验证操作 / 建议表）。
-术语一律采用 `GLOSSARY.md` 定义；决策依据见 `docs/adr/`；功能现状见 `docs/features/`。
+> 本目录只回答一件事：**一条业务流程在代码里怎么跑**——从哪个入口进、经过哪些类、落到哪。
+> 造数与验证在 [`verify.md`](verify.md)；今天做不到什么在 [`../design/known-gaps.md`](../design/known-gaps.md)；
+> 功能怎么用见 `docs/features/`；当初为什么这么选见 `docs/adr/`；术语以 `GLOSSARY.md` 为准。
 
-> 走查只产出文档与建议清单，不实施业务建议（缺陷修复除外）；建议按 Matt 流程路由到对应技能，见文末。
+## 七条流程
 
-## 主流程（三条，先读这三条）
+| 流程 | 入口 | 落点 | 对应业务场景 / 功能页 | 文件 |
+|---|---|---|---|---|
+| 配置流 | 前端四个页面 + REST | 配置库；启用时才编译成路由 | 配置期，无业务场景；[features/config-ui](../features/config-ui/README.md) | [config-flow.md](config-flow.md) |
+| 动作链编译 | 启用 / 配置变更 / 启动重载 | `RouteRegistry` 编成 Camel 路由并注册 | [features/job-action-chain](../features/job-action-chain/README.md) | [chain-compile-flow.md](chain-compile-flow.md) |
+| 触发 | 手动 / 调度器 / 外部 API Key | 同一个执行入口 `JobExecutionService` | [features/job-action-chain](../features/job-action-chain/README.md) | [trigger-flow.md](trigger-flow.md) |
+| 北向同步 | 链首 `READ_SQL` 或 `MQ_CONSUME` | 出站 `HTTP_CALL` 推给 MES | A4 / A5 / A7 | [northbound-sync.md](northbound-sync.md) |
+| 南向同步 | `MQ_CONSUME`（只能链首） | `WRITE_UPSERT` 写客户表 | A2 / A3 | [southbound-sync.md](southbound-sync.md) |
+| 同步 + 通知 | `READ_SQL` | 同链两个出站：`HTTP_CALL` + `MQ_PUBLISH` | A2 / A3 的变体 | [notify-push.md](notify-push.md) |
+| 可靠性 | 任何一次运行失败 | `message_step` 记账 → 重跑任务 / 断点重投 | [features/reliability](../features/reliability/README.md) | [reliability-flow.md](reliability-flow.md) |
 
-| 场景 | 业务链路（入口 → 落点） | 涉及的页面/模块 | 产物文件 |
-|---|---|---|---|
-| 配置流 | 建数据源 → 建任务/动作 → 校验 → 启用注册路由 | 数据源 / 任务 / 动作链 | [config-flow.md](config-flow.md) |
-| 北向同步 | 读客户 MySQL（增量水位）→ 字段映射 → 推送 MES HTTP | 任务 / 映射编辑器 | [northbound-sync.md](northbound-sync.md) |
-| 南向同步 | MQ 订阅 → 字段映射 → 幂等 upsert 客户 MySQL | 任务 / 映射编辑器 | [southbound-sync.md](southbound-sync.md) |
+业务场景编号（A2/A3/A4/A5/A7）指 [`docking-scenarios-spec.md`](../design/docking-scenarios-spec.md) §4 那七条，带验收断言。
 
-> 想先看系统整体为什么长这样，读根目录 `README.md` 的「它为什么长这样」。本目录是它的代码级展开。
+## 字段映射：按形态拆成四份
 
-## 支撑流程（三条）
+形态无关的共性——规则模型、编译与求值、两档校验与保存那道门——在总览里；四种形态各一份：
 
-| 场景 | 业务链路 | 涉及的页面/模块 | 产物文件 |
-|---|---|---|---|
-| 动作链编译 | 配置落库 → 链一致性校验 → 按动作种类组合片段 → 注册 Camel 路由（含拆分 / 合并 / 还原） | 任务 / 动作链 | [chain-compile-flow.md](chain-compile-flow.md) |
-| 触发流 | 手动执行 / 定时 / 外部 API 触发 | 任务 / 站点（API Key） | [trigger-flow.md](trigger-flow.md) |
-| 可靠性流 | 任务执行失败 → 重试退避 → 消息历史 → 断点重投 | 消息历史页 / 任务执行 | [reliability-flow.md](reliability-flow.md) |
+| 形态 | 规则形状 | 产物文件 |
+|---|---|---|
+| 总览 | 编辑器装配、两档校验、编译求值 | [field-mapping/README.md](field-mapping/README.md) |
+| 标量行 | 一个目标字段一行 + 行级转换 | [field-mapping/scalar-row-mapping.md](field-mapping/scalar-row-mapping.md) |
+| 数组 / 层级 | 数组行 + 子行相对路径 + 「外层」引用 | [field-mapping/array-mapping.md](field-mapping/array-mapping.md) |
+| 拼接 / 片段 | 多段拼接 + 每段一个片段转换 | [field-mapping/concat-part-mapping.md](field-mapping/concat-part-mapping.md) |
+| 手写表达式 | `mode=EXPRESSION` 整段 JSONata，跳过规则树校验 | [field-mapping/expression-mode.md](field-mapping/expression-mode.md) |
 
-## 变体（按场景组合或按形态拆出的走查）
+字段映射四种形态的造数留在各自的形态页里——造数内容和规则形状绑在一起，挪到总表反而看不懂。
 
-| 场景 | 业务链路 | 涉及的页面/模块 | 产物文件 |
-|---|---|---|---|
-| 同步 + 通知 | 读库 → 映射 → HTTP 推送 + MQ 发布 | 任务 / 动作链 | [notify-push.md](notify-push.md) |
-| 字段映射 · 标量行 | 一行一个目标字段 → 行级转换 → JSONata 编译求值 | 映射编辑器（逐行） | [field-mapping/scalar-row-mapping.md](field-mapping/scalar-row-mapping.md) |
-| 字段映射 · 数组层级 | 数组行 + 子行 + 外层引用 → `$map` 组规则 | 映射编辑器（数组行） | [field-mapping/array-mapping.md](field-mapping/array-mapping.md) |
-| 字段映射 · 拼接片段 | 多段拼接 + 每段一个片段转换 → `&` 表达式 | 映射编辑器（CONCAT 行） | [field-mapping/concat-part-mapping.md](field-mapping/concat-part-mapping.md) |
-| 字段映射 · 手写表达式 | `mode=EXPRESSION`：整段 JSONata，跳过规则树校验 | 映射编辑器（高级入口） | [field-mapping/expression-mode.md](field-mapping/expression-mode.md) |
+旧编号（`C6` / `P6`–`P9` / `F1`）的对照在 [transform-flow.md](transform-flow.md)：它现在只做编号对照页，因为 ADR-0011 / ADR-0012 里引用的就是这些编号，干掉它历史引用就断了。
 
-> **字段映射那一组按映射形态拆成四份**，形态无关的共性——规则模型、编译与求值那一段、
-> 「两档校验 + 保存那道门」的机制——在同一目录的总览里：[field-mapping/README.md](field-mapping/README.md)。
-> 旧的单份文件 [transform-flow.md](transform-flow.md) 只留导航与旧编号（P6/P7/P8/P9、F1–F9）对照，不再有正文。
+## 每份怎么写
 
-> 上面每一份产出文件都含业务场景与交互、Mermaid 时序图、逐环节代码走查（文件+行号）、
-> 测试环境、造数指导、建议表。
+七条主流程每份固定三段，缺哪段说明这份没写完：
 
-## 建议路由（走查后进入改进流程）
+1. **这条流程是什么**——入口、落点、对应哪个功能页或业务场景。三行以内。
+2. **流程详解**——一张实现层时序图（参与方是类，不是角色）+ 逐环节表（环节 / 业务动作 / 入口类 / 关键方法 / 数据形态 / 错误处理）。
+3. **怎么验证**——指到 [`verify.md`](verify.md)，不在这里重抄命令。
 
-- 业务 / 产品建议 → `/grill-with-docs` 磨清并留纸面，**由用户拍板**；
-- 原始问题 / 缺陷 → `/triage` 生成 agent-ready issue；
-- 设计 / 架构建议 → `/domain-modeling` 记录为 ADR 候选（方向性变化补 Superseded/Amended）；
-- 复杂故障 → `/diagnosing-bugs`；
-- 文档偏差 → [`docs/agents/doc-maintenance.md`](../agents/doc-maintenance.md) 的「改完五步」同步；
-- 采纳需求 → Matt 主流程：`/to-spec` → `/to-tickets` → `/implement`（含 `/tdd`）→ `/code-review` → 提交。
+字段映射那四份形态页多留两节：`测试数据与造数指导` 和 `验证操作`（造数和规则形状绑在一起），末尾是 `实测结论` 而不是 `怎么验证`。
+
+代码引用写符号不写行号：Java 写 `类名#方法名`，前端写模块名。行号只留给入口，每份最多两处并标「（入口）」。这条已经在 `docs/README.md` 的「约定」里，之前没执行，现在按它来。
+
+## 走查发现的缺口去哪
+
+不写「建议表」。走查发现的、代码里看不出来的事实，分三种去处：
+
+- 今天做不到的、已知会出错的 → [`../design/known-gaps.md`](../design/known-gaps.md) 加一行，带证据；
+- 这个形态专属的实测行为 → 留在这份的「实测结论」小节，**闭环了就删掉那一行**；
+- 要动手改的 → GitHub issue（`docs/agents/issue-tracker.md`）。
+
+留「已闭环」在文档里，半年后它就会变成一条假信息——闭环了就是代码事实，不需要文档再记一遍。
+
+## 走查之后
+
+- 业务 / 产品想法 → 先用 `grilling` 磨清，结论留纸面，由用户拍板；
+- 原始问题 / 缺陷 → 建 issue（`docs/agents/issue-tracker.md`）；
+- 设计 / 架构变化 → `domain-modeling` 记 ADR；方向性变化补 `Superseded` / `Amended`；
+- 复杂故障 → `diagnosing-bugs`；
+- 文档偏差 → `docs/agents/doc-maintenance.md` 的「改完五步」；
+- 真要动手 → `tdd` 写测试，`code-review` 评审。
 
 ## 读序
 
 1. `GLOSSARY.md` — 领域词汇；
-2. `docs/user-guide.md` — 操作手册；
-3. `docs/features/*/README.md` — 各功能现状 + 决策时间线；
-4. `docs/adr/*.md` — 决策"为什么"。
+2. `docs/user-guide.md` — 照着配一条链；
+3. `docs/features/*/README.md` — 各功能现在什么样；
+4. 本目录 — 要改代码时看这条流程跑到哪；
+5. `docs/adr/*.md` — 当初为什么这么选。

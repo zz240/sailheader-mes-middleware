@@ -20,9 +20,14 @@
 | 部署、升级、现场排障 | [ops.md](ops.md) | 三个容器、Flyway 升级、排障四步、常见故障 |
 | 半天内上手，走一遍真实任务 | [user-guide.md](user-guide.md) 的 §0–§7 | 从环境到触发的一条完整路径 |
 | 改某个功能，先搞清现状 | [features/README.md](features/README.md) | 每个功能一页：怎么用 + 现状 + 时间线 |
-| 顺着一条数据流读代码 | [flows/README.md](flows/README.md) | 业务 ↔ 代码走查，带类名与造数指导 |
+| 看系统有哪些功能、谁在用 | [../README.md](../README.md)「谁在用、能做什么」 | 用例图与角色表 |
+| 查表结构与表之间怎么关联 | [design/data-model.md](design/data-model.md) | ER 图 + 每张表存什么 |
+| 查容量、并发、安全这些约束 | [design/quality-attributes.md](design/quality-attributes.md) | 质量属性表：现状、保证、后果 |
+| 顺着一条数据流读代码 | [flows/README.md](flows/README.md) | 七条流程跑到哪些类，每份三段：是什么 / 逐环节 / 怎么验证 |
+| 造一条数据、判断跑没跑对 | [flows/verify.md](flows/verify.md) | 七条流程的造数命令、验证查询与期望结果 |
+| 判断一个需求能不能接、一个现象是不是已知问题 | [design/known-gaps.md](design/known-gaps.md) | 今天做不到的、已知会出错的、待定问题，一条一句带证据 |
 | 知道当初为什么这么设计 | [adr/](adr/) | 决策记录，正文冻结，只追加状态 |
-| 配对接场景、写实施规格 | [design/docking-scenarios-spec.md](design/docking-scenarios-spec.md) | 三条公共约束 + 场景规格 |
+| 配对接场景、写实施规格 | [design/docking-scenarios-spec.md](design/docking-scenarios-spec.md) | 公共约束 + 七条场景：背景与业务时序、规格、验收 |
 | 对着原型还原视觉 | [design/DESIGN-HANDOFF.md](design/DESIGN-HANDOFF.md) | 字段映射画布的视觉契约；ADR-0013 / ADR-0016 把它当依据引用 |
 | 跑测试、装钩子、环境出问题 | [../README.md](../README.md)「快速运行」 + [agents/dev-environment.md](agents/dev-environment.md) | 命令在 README；本机坑在 agents |
 | 写测试、做评审 | [agents/testing.md](agents/testing.md) 与 [../CODING_STANDARDS.md](../CODING_STANDARDS.md) | 测试规约与代码规范 |
@@ -39,9 +44,12 @@
 | `GLOSSARY.md` | 活 | 这个词是什么 | 怎么用 |
 | `user-guide.md` | 活 | 照着点哪里能配通 | 设计取舍 |
 | `features/<功能>/README.md` | 活 | 怎么用 + 现在是什么 | 时序图（属于 flows） |
-| `flows/` | 活 | 跑到哪些类、怎么造数验证 | 概念定义（属于功能页） |
+| `flows/<流程>.md` | 活 | 这条流程跑到哪些类 | 造数命令（属于 `verify.md`）、缺口（属于 `known-gaps.md`） |
+| `flows/verify.md` | 活 | 怎么造数、在哪看、看到什么算对 | 代码在哪（属于各流程页） |
 | `adr/` | 冻结 | 当初为什么这么选 | 现状（会过期） |
-| `design/` | 活 | 设计稿、对接场景规格 | 已落地的现状（属于功能页） |
+| `design/` | 活 | 设计稿、对接场景规格、数据模型、质量属性 | 已落地的现状（属于功能页） |
+| `design/known-gaps.md` | 活 | 今天做不到什么、已知会出错什么 | 已修好的（修好就删行） |
+| `diagrams/` | 活 | 图的源文件与渲染产物（用例、数据模型） | 说明文字（写在引用它的页里） |
 | `research/` | 只读 | 外部事实、选型与实测 | 项目自身的设计结论（属于 ADR） |
 | `agents/` | 活 | 人和 AI 怎么在这仓库干活 | 业务 |
 
@@ -56,7 +64,7 @@
 5. 新增位置：功能现状 → `features/<功能>/README.md`；代码走查 → `flows/<流程>.md`；决策 → `adr/NNNN-*.md`；给 agent 的规程 → `agents/`；只在一个功能里用的词 → 该功能页的「术语细节」，**不进 `GLOSSARY.md`**。
 6. 引用 ADR 一律写 `ADR-00NN`（四位数字 + `ADR-` 前缀）。不要写 `adr/00NN`，也不要写裸 `0000`，两种写法脚本都查不到。
 7. 每条 ADR 至少要被一个 `features/*/README.md` 引用；没人引用的就是孤儿 ADR，`tools/check-docs.ps1`（#149）会报。
-8. **features 与 flows 不重复**：features 回答「怎么配、为什么这样」，不放代码引用；flows 回答「跑到哪些类、怎么造数验证」，不重复定义概念。同一句话要跟着代码变就放 flows，跟着功能行为变就放 features；两边都得跟着变，就改成一句指针。
+8. **features 与 flows 不重复**：features 回答「怎么配、为什么这样」，不放代码引用；flows 回答「跑到哪些类」，不重复定义概念，也不重抄造数命令（造数在 `flows/verify.md`）。同一句话要跟着代码变就放 flows，跟着功能行为变就放 features；两边都得跟着变，就改成一句指针。
 9. 怎么写、改完走哪五步、写完自查：见 [`agents/doc-maintenance.md`](agents/doc-maintenance.md)。
 
 ## 已知文档债
@@ -65,6 +73,6 @@
 
 | 问题 | 现在的情况 | 处理 |
 |---|---|---|
-| 代码引用会随代码漂移 | 旧写法里有 `全路径:行号`，也有半路径和裸文件名 | 新写的一律用类名或模块名；旧的改到哪份顺手改哪份 |
+| 代码引用会随代码漂移 | `docs/flows/` 的逐环节表是主要存量（`文件:行号`），旧写法里也有半路径和裸文件名 | 新写的一律用类名或模块名、行号只留入口；旧的改到哪份顺手改哪份，不批量返工 |
 | 文档引用无法自动校验 | 仓库没有检查脚本，CI 也不查文档 | 建 `tools/check-docs.ps1` 并接进 CI（#149） |
 | flows 走查落后代码 | 走查写于 2026-09，之后代码又动过几轮 | 不批量返工；读到哪份发现对不上就顺手改 |

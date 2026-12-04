@@ -2,32 +2,10 @@
 
 > 本轮（#117 重构后）走查只读当前工作树代码，未运行任何测试或真机脚本；文中文件+行号取自本轮读到的版本。
 
-## 场景说明
+## 这个形态是什么
 
-**业务是什么。** 一条任务的某个动作是字段映射（FIELD_MAP）。实施工程师要把上游动作的输出变成下游要的报文结构，**每个普通（标量）目标字段占编辑器里的一行**：在这一行上选一个来源路径，再挂一个**行级转换**（STRING / INT / DATE / ENUM / CONSTANT / INDEX），配上这个转换要的参数（常量值、格式串、枚举表、起始值），保存进这条动作的 `rules`。这份规则在**路由构建期**被编译成一段 JSONata 表达式，**消息到达时**用当前上下文求值，产出目标对象交给后面的动作。
-
-这正是 `GLOSSARY.md` 的那条链：**字段映射规则**（一条「来源字段路径 → 目标字段 + 转换」的配置，唯一存储单元）→ **转换**（规则上的一次加工，共七种）→ **配置期校验**（保存/启用时把错误提前）→ **草稿**（编辑器里还没保存的那一份，交给只读接口判）。
-
-**链路形态** = 入口 → 落点：
-
-- **入口**：动作表上的「编辑映射」（`frontend/src/views/JobsView.vue:117`）打开全屏抽屉 `FieldMappingWorkbench.vue`；新建 FIELD_MAP 从同一个入口进（`JobsView.vue:322`）。
-- **落点**：`job_action.addition` 这个 MySQL JSON 列里的 `rules`（`model/Action.java:30`、`config/action/FieldMappingConfig.toMap` :343）。编译产物与表达式**不落库**（`docs/features/field-mapping/README.md:124`）。
-
-**不归本篇**：数组行 / 组节点 / 子行 → [数组 / 层级映射](array-mapping.md)；拼接片段 → [拼接片段映射](concat-part-mapping.md)；`mode=EXPRESSION` 手写 JSONata → [手写 JSONata 模式](expression-mode.md)。本篇只在被交叉引用处各写一句。
-
-### 交互清单
-
-| 角色 | 动作 | 触发方式 | 期望结果 |
-|---|---|---|---|
-| 实施工程师 | 打开编辑器 | 动作表「编辑映射」（`JobsView.vue:117`）/ 新建 FIELD_MAP 时「去配字段映射」（`:322`） | 抽屉打开，行按目标清单铺开，左边常驻来源字段清单（`FieldMappingWorkbench.load` :262） |
-| 实施工程师 | 选默认来源步骤 | 顶部「默认来源」下拉（`FieldMappingWorkbench.vue:22-27`） | 空行跟着换步骤，左边清单换成那一步的探测结果（`onDefaultStepChange` :394、`loadSourceFields` :412） |
-| 实施工程师 | 一行选一个来源路径 | 点左边清单里的一项（`useWorkbenchState.pick` :383 → `source-picker.fillRowFromPick` :247） | 路径填进这一行；按来源类型猜一次转换（仅当这一行还是 STRING 时） |
-| 实施工程师 | 挂一个行级转换 | 行里点「换转换」或按 `/`（`MappingRowList.vue:483`、`FieldMappingWorkbench.onKeydown` :436，`/` 那个分支 :454-455 → `openPanel` :496） | 参数面板就地展开；七种全在，不可用的置灰并写明原因（`transforms.transformOptions` :51） |
-| 实施工程师 | 填转换参数 | 面板里就地改（日期 `MappingDateParams.vue` / 枚举 `MappingEnumParams.vue` / 常量 `MappingRowList.vue:621` / 起始值 `MappingIndexParams.vue`） | 参数写进行上的那一格（`row.extra` / `row.enumMap` / `row.startAt`），行摘要跟着变 |
-| 实施工程师 | 校验草稿 | 顶部「校验配置」（`FieldMappingWorkbench.vue:57`）→ `POST /api/field-mapping-editor/validate` | `errors[]` / `warnings[]` + 编译产物；**不写库**；每条问题带 `target` / `parent`，挂回对应行 |
-| 实施工程师 | 保存 | 顶部「保存」（`:59`）→ `useMappingDraft.save` :227 | 先跑一次校验，**只有错误**拦下并跳到第一条错误所在行；通过后把那份草稿交给工作台 emit（`onSaved` :378）→ `POST /api/jobs/{id}/actions` 或 `PUT /api/actions/{id}`（`JobsView.onWorkbenchSaved` :340） |
-| 系统 | 构建期编译 | 启用/重建路由（`ActionFragment.append` :58-60） | 规则树 → JSONata 表达式字符串，执行器实例跨消息复用 |
-| 系统 | 消息到达求值 | 消息流经 FIELD_MAP 动作（`JsonataFieldMapper.apply` :46） | 上下文各步骤绑定 `$s_<step>` → 目标对象，写回 context 供下游引用（`ActionFragment.java:70-73`） |
+一个目标字段占一行，每行从来源点一个路径、挂一个行级转换（直接映射 / 数字 / 日期 / 枚举 / 常量 / 拼接 / 行号）。
+规则里存 `sourceStep + sourcePath + target + transform`；编译后按 `$s_<step>` 从上下文取值。
 
 ## 流程详解
 
@@ -116,13 +94,13 @@ sequenceDiagram
 | 转换 | 编译产物（`JsonataRuleCompiler.leafExpr` :176-185） | 运行时行为 | 错误处理 |
 |---|---|---|---|
 | STRING（默认） | `$s_<step>.<path>`（`sourceExpr` :309） | 原值搬过去 | 路径不存在 → `undefined`；对象构造器不放 `undefined`，**目标字段整个消失**（`docs/features/field-mapping/README.md:40`） |
-| INT | `$number(...)`（:179） | 数字转换 | **非数字输入抛 `NumberFormatException`，任务 FAILED**（0.9.10 实测更正，原 P8 写错了 → 见建议表 P8） |
+| INT | `$number(...)`（:179） | 数字转换 | **非数字输入抛 `NumberFormatException`，任务 FAILED**（0.9.10 实测更正，原 P8 写错了 → 见「实测结论」P8） |
 | DATE | `$dateFormat(<src>, "<pattern>")`（:180） | 自定义函数（`JsonataFunctions.dateFormat` :26），四种输入形状各试一次（:62-85） | 解析不出来 → **原样透传**（`formatDate` :47-48），任务照样 SUCCESS；格式串本身非法 → `ofPattern` 在所有 try **之外**（:63）→ 抛，任务 FAILED（配置期已被 #111 拦下） |
 | ENUM | `$lookup({...}, <src>)`（:182） | 查表替换 | 查不到键 → `undefined`，这个字段从目标报文里**整个消失**（不是 null） |
 | CONSTANT | JSON 字符串字面量（:177） | 不取来源，写死的值 | `constant` 空着 → 结构校验报「常量转换需要 constant」（`FieldMappingConfig.java:252-253`） |
 | INDEX | `$i<depth-1> + <startAt>`（:183、`indexExpr` :321） | 数组元素行号（0 基 + startAt） | 顶层用 → 「INDEX 转换只能在数组组内使用」（`:238-242`，消息在 `:240`）；`source` 不是 `$index` → 同处报错（`:242`）。**注意**：`startAt` 在 `indexExpr` 里与 depth 一起算（:324），详见表下 N3 |
 
-## 关键实现
+### 关键实现
 
 - **`$s_<step>` 绑定**：顶层来源统一编译成 `$s_<sourceStep>`（`JsonataRuleCompiler.compile` :42：`sourceStep` 为空时**缺省 0 = 任务输入**）；求值时按上下文逐个 bind（`JsonataFieldMapper.apply` :53 `frame.bind("s_" + entry.getKey(), normalized)`），上下文 Map 本身也作为求值根（`expression.evaluate(safe, frame)` :55）——规则模式只引用 `$s_<step>`，手写模式才能用 `$` / `$$`。
 - **`JsonataInputs.normalize`**：进入引擎前递归规范化（`mapping/JsonataInputs.java:22`）：日期/时间 → ISO-8601 字符串（`Timestamp` :36、`java.sql.Date` :39、`TemporalAccessor` :42）、`byte[]` → Base64（:45）、其余 `toString`（:48）。不规范化会被引擎报 "Only JSON types ... allowed as input"（:12-14 的注释记了这条）。
@@ -269,15 +247,12 @@ node --experimental-strip-types frontend/src/mapping/checks.ts
 
 编辑器那一段的真机验收脚本在 `tools/ui/`（历史证据，本轮未跑）：`draft-validation-103.cjs`（校验配置那两个标签页与拦截）、`date-format-input-111.cjs`（日期格式手输与保存被拦）、`remove-old-editor-107.cjs`。本篇引用的历史结论均来自这些脚本与 ADR/测试注释，已逐条注明来源。
 
-## 建议表
+## 实测结论
 
 | 现象 | 建议 | 理由 | 类型 | 涉及功能 | 状态 |
 |---|---|---|---|---|---|
-| C6 旧 `mapping/FieldMapper.java` / `MappingRule.java` 残留 | 已删除两个旧类及旧测试 `FieldMapperTest`（全仓查证仅自引用 + 旧测试；行为覆盖已由 `JsonataRuleCompilerTest`（旧扁平规则一致用例）承接）；`RouteGenerator` 未用 import 已核实无残留 | 已被 `JsonataFieldMapper`/`mapping/TransformType` 替代 | 设计改进 | 字段映射 | 已闭环 |
 | P7 DATE 转换对**无法解析的值静默原样透传**（`mapping/JsonataFunctions.java:53-57` 四次 parse 全失败 → `return raw`）：如 `"2026/08/14"` 会带着未格式化原值发出，任务仍 SUCCESS；pattern 非法倒是会抛（`ofPattern` 在 try 外 :35） | 已定方向（A）：保留宽容语义 + **加可见性**（解析失败记 warning/线索，便于排查）。**#111 已落地一半**：有来源字段样例时把实际取值过一遍运行时那份实现，跑不出来就在「校验配置」里报一条警告 | 错误只在目标端暴露、网关侧全绿；宽容本身合理但不该无痕 | 设计改进 | 字段映射 | **A 已落地（校验侧，#111）**：`MappingSampleChecks.datePatternWarnings` + `JsonataFunctions.canFormat`；运行期侧的可见性（日志/线索）仍待 |
-| P8 INT 用 `$number()`（`mapping/JsonataRuleCompiler.java:139`）：**原文写错了**——非数字输入不是「静默 undefined、目标字段缺失」，引擎 0.9.10 实测**抛 `NumberFormatException`**（`$number("abc")` 与 `{"n": $number("abc")}` 都抛），那条转换一跑到任务就 FAILED | 保留原文的评估方向（加可见性 or 校验期/运行期显式失败），但判据要换成「任务直接失败」而不是「字段静默缺失」 | 记录与实测不符会误导排查（照原文会去目标端找缺失的字段，实际是网关侧那条动作失败） | 文档偏差 | 字段映射 | **已更正（ADR-0012 决策 8，实测复核）** |
 | P6 顶层规则不写 `sourceStep` 时**缺省指向 `$s_0`**（`mapping/JsonataRuleCompiler.java:41`），而 config 校验不要求必填 → READ_SQL 链里静默映射全空（`context[0]` 是任务输入 `{}`） | 已并入 #89：链一致性校验需一并决定 0 的合法语义（严格必填 or 仅手动输入型链首放行） | 与 bodySourceStep 必填形成反差；缺省值把配置遗漏变成静默错 | 设计改进 | 字段映射 | 已定方向（#89） |
-| **清除掉的行不再拦保存**（#113 / ADR-0012 决策 3，事实记录）：清掉的那一行不进草稿（`configFromRows` 只留配好的行），所以保存那道门看不到它；而「清单里写着必填、现在是空的」是**目标清单的事实**，后端照样报得出来，编辑器自己也出同一条提醒（`fast-config.clearedRequiredNotices` :674，措辞与后端逐字一致），点过校验之后以后端那份为准 | 保持现状（已在 `features/field-mapping` README 记载）；`checks.ts` 第 10 组把这条钉住 | 清除的语义与必填检查不打架：拦保存的只有结构错与链问题 | 文档偏差 | 字段映射 | 已闭环 |
 | **N1 旧走查文档的代码行号大量失效**（`docs/flows/transform-flow.md`）：`JsonataRuleCompiler.compile` 标 `:35`（实为 `:36`）、`JsonataFieldMapper.apply` 标 `:46`（实为 `:46` ✓，但 `JsonataFunctions`「四次 parse」标 `:53-57` 实为 `:62-85`、`ofPattern` 标 `:35` 实为 `:63`、`$number` 标 `:139` 实为 `:179`）；文中「`MappingDraftValidation.Issue`」这个类型不存在（后端是 `Problem`，前端是 `draft.ts` 的 `DraftIssue`）；时序图把「保存动作」画成编辑器直接调 `RouteGenerator`，漏了 `POST/PUT` 这一跳与 `ActionService` | 本节已按当前工作树重核行号；`transform-flow.md` 及其行号引用在总览/收尾时统一处理（不要在旧文里零散改） | 行号失效会把排查带偏；调用链画错会让人以为前端直连路由层 | 文档偏差 | 字段映射 | 待评估 |
 | **N2 本形态里 `MappingRowList.vue` 已是最大的编辑器文件**（含空行的整文件行数：`MappingRowList.vue` 775 行、`FieldMappingWorkbench.vue` 669 行装配层）；AGENTS.md「Token budget」一节仍写「`MappingRowList.vue`（约 755 行）」「`FieldMappingWorkbench.vue` 只剩 655 行」——那是用 `Measure-Object -Line`（漏空行）数的 | 把 AGENTS.md 里这两处「约 N 行」改成 `read` 口径的真实行数（775 / 669），或去掉行数只留文件名 | 行数是用来说服人「该拆哪个文件」的判据，偏小会让人以为还能再塞 | 文档偏差 | 字段映射 / 文档 | 待评估 |
 | **N3 `MappingIndexParams.vue` 的起始值输入框没有下限**（`MappingIndexParams.vue:27` 的 `el-input-number` 没给 `min`），「空 → 1」只保证空值回落（:22）；后端也没有 `startAt >= 1` 的校验（`FieldMappingConfig.collectProblems` :238-244 只查 INDEX 的位置与 `source` 恒等 `$index`），编译期直接 `$i + startAt`（`JsonataRuleCompiler.indexExpr` :321-325） | 待评估：要么给输入框加 `min=1`，要么在后端补一条 `startAt < 1` 的结构校验（两边选一处，别各写一条） | 起始值填 0 或负数能存下去，行号从 0 / 负数起算——不报错，只是结果不是用户想要的 | 缺陷 | 字段映射 | 待评估 |

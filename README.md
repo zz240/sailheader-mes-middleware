@@ -2,6 +2,19 @@
 
 部署在客户边缘侧、面向制造企业的数据对接网关。它把本公司的 MES 等自有系统与客户的 MySQL 数据库、HTTP 接口、RabbitMQ 之间的数据同步，配置成可复用、可沉淀的任务（任务 → 动作链 → 数据源 → 字段映射），让实施工程师快速部署、快速改配置。
 
+## 谁在用、能做什么
+
+![用例图](docs/diagrams/use-cases.svg)
+
+| 角色 | 能做什么 | 从哪进 | 细节看哪份 |
+|---|---|---|---|
+| 实施工程师 | 配数据源、任务与动作链、字段映射；校验；启用 | 控制台四个页面：数据源 / 任务 / 消息历史 / 站点 | `docs/user-guide.md`、`docs/features/` |
+| 运维 | 部署升级、看运行与消息步、失败恢复 | compose 与「消息历史」页 | `docs/ops.md`、`docs/features/reliability/` |
+| 外部触发方 | 用站点 API Key 触发任务 | `POST /api/external/jobs/{id}/trigger` | `docs/features/api-contract/` |
+| 参与的外部系统 | MES 收 HTTP 推送；客户库被读写；RabbitMQ 收发 | — | `docs/features/transport/`、`docs/features/data-source/` |
+
+这张图只回答「系统边界、谁做什么」。每个用例的操作细节与现状在 `docs/features/`，代码级走查在 `docs/flows/`，表结构在 `docs/design/data-model.md`。图源是 `docs/diagrams/use-cases.puml`，改图后按文件头那条命令重新生成 SVG。
+
 ## 它为什么长这样
 
 一句话：把「本公司 MES」和「客户那一套系统」之间的数据同步，从写代码变成写配置。一套部署服务一个客户，配完就能跑，改需求不用重新发版。
@@ -59,6 +72,8 @@
 
 这两条决定了错误处理与重试的整个形状。要改任何一处，先确认这两条还成立。
 
+具体的数值上限（快照 16 MB、读库每批默认 500 行、表达式求值 5 秒等）与它们做不到时会怎样，集中在 [`docs/design/quality-attributes.md`](docs/design/quality-attributes.md)。
+
 ### 三个「为什么不用 X」
 
 - **不自研集成引擎**，用嵌入式 Apache Camel：错误处理、重试、类型转换直接复用（ADR-0001）。
@@ -90,8 +105,9 @@
 │   ├── action-chain-design.md  # 动作链口径（§1–§3 仍在生效）
 │   ├── adr/                    # 决策记录，只追加状态
 │   ├── features/               # 每个功能一页：怎么用 + 现状 + 时间线
-│   ├── flows/                  # 数据怎么流、跑到哪些类、怎么造数
-│   ├── design/                 # 设计稿与对接场景规格
+│   ├── flows/                  # 一条流程跑到哪些类 + 造数验证 + 缺口清单
+│   ├── diagrams/               # 用例图与数据模型（PlantUML 源 + 渲染好的 SVG）
+│   ├── design/                 # 设计稿、对接场景规格、数据模型与质量属性
 │   ├── research/               # 外部事实、选型与实测依据
 │   └── agents/                 # 给 agent 和人的规程
 ├── frontend/                   # 前端工程（Vue 3 + TS + Vite + Element Plus）
