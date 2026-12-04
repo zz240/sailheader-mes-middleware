@@ -4,7 +4,6 @@ import com.example.edgegateway.config.action.AggregateConfig;
 import com.example.edgegateway.config.action.OneToManyConfig;
 import com.example.edgegateway.config.action.FieldMappingConfig;
 import com.example.edgegateway.config.action.FieldMappingRule;
-import com.example.edgegateway.config.action.OneToManyConfig;
 import com.example.edgegateway.model.Action;
 import com.example.edgegateway.model.ActionKind;
 
@@ -15,19 +14,35 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 动作链 sourceStep 引用一致性校验（#89）：FIELD_MAP 顶层规则的 {@code sourceStep} 与拆分动作
- * （#140）的 {@code sourceStep} 必须指向链中存在的、序号更早的动作（{@code 0} = 任务输入，恒合法）。
+ * 动作链的一致性校验：链上每一处「引用更早步骤」的配置，都要过两条判据。
  *
- * <p>本类只治「跨步骤引用的两个来源」——{@code FIELD_MAP} 顶层规则的 {@code sourceStep} 与拆分动作
- * （#140）的 {@code sourceStep}；{@code bodySourceStep} 的写时校验在
- * {@code ActionService.checkBodySourceStep}（判据同一份 {@code stepProblem}，链级悬空仍靠运行时
- * 显式失败兜底）。同一套规则挂三处：写时（{@link ActionService} 新增/修改 FIELD_MAP 或拆分 → 400）、
- * {@code POST /api/jobs/{id}/validate}（{@link JobValidationService} → errors）、
- * 路由启用/重建前（{@link RouteRegistry} → 抛错并交由 {@link RouteLifecycle} 自动停用），
- * 覆盖写时管不到的两类：删除被引用动作留下的悬空引用、动作重排造成的错位。</p>
+ * <ol>
+ *   <li><b>那一步存在</b>——序号必须是链上某个动作；{@code 0} 指任务输入，永远合法。</li>
+ *   <li><b>那一步在前面</b>——序号必须小于引用它的那个动作，不能指自己，也不能指后面的动作。</li>
+ * </ol>
  *
- * <p>只校验顶层规则：组内子规则的 sourceStep 被 {@code JsonataRuleCompiler} 忽略并继承组节点的 step
- * （历史数据可能残留），对它们报错只会挡住本可正常执行的链。</p>
+ * <p>被检查的引用有两类：{@code FIELD_MAP} 顶层规则的 {@code sourceStep}（#89），以及
+ * {@code ONE_TO_MANY} 的 {@code sourceStep}（拆分与还原两档，#140）。还原档另加一条前提：
+ * 链上要有更早的 {@code AGGREGATE}，否则它拿不到「原来那几条消息」的成员清单。
+ *
+ * <p><b>为什么不止在写配置时查。</b>写时那一次只覆盖本次改动的动作，有两类问题它看不到：
+ * 删掉一个正被别的动作引用的步骤，以及重排动作之后序号错位。所以同一份判据还要在
+ * 「校验任务」（{@code POST /api/jobs/{id}/validate}，进 errors 挡住启用）和启用 / 重建路由前
+ * （{@link RouteRegistry} 抛错，由 {@link RouteLifecycle} 自动停用任务）各跑一次。
+ * 编辑器的草稿校验走 {@link #checkRules}，只查一份规则表。
+ *
+ * <p><b>边界：哪些不在这里查。</b>
+ *
+ * <ul>
+ *   <li>组内子规则的 {@code sourceStep}：编译器忽略子规则上的值、沿用组节点的步骤，历史数据里可能还留着旧值；
+ *       在这里报错会挡住本来能正常跑的链。</li>
+ *   <li>{@code AGGREGATE}：它没有来源步骤可指（攒的是走到它这里的那批消息），只检查它的配置能不能解析。</li>
+ *   <li>{@code MQ_PUBLISH.bodySourceStep}：写时校验在 {@link ActionService}，判据复用本类的
+ *       {@link #stepProblem}；链级的悬空引用目前只能等运行到那一步时显式失败。</li>
+ * </ul>
+ *
+ * <p>库里的脏配置（解析不出来）一律报成一条问题，不抛异常：本类会在 {@code /validate} 和启用路径上被调用，
+ * 抛出去就变成 500 或启动失败，而它实质只是一条配置错误。
  */
 public final class ChainConsistencyValidator {
 
