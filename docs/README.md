@@ -68,7 +68,8 @@
 6. 引用 ADR 一律写 `ADR-00NN`（四位数字 + `ADR-` 前缀）。不要写 `adr/00NN`，也不要写裸 `0000`，两种写法脚本都查不到。
 7. 每条 ADR 至少要被一个 `features/*/README.md` 引用；没人引用的就是孤儿 ADR，`tools/check-docs.ps1`（#149）会报。
 8. **features 与 flows 不重复**：features 回答「怎么配、为什么这样」，不放代码引用；flows 回答「跑到哪些类」，不重复定义概念，也不重抄造数命令（造数在 `flows/verify.md`）。同一句话要跟着代码变就放 flows，跟着功能行为变就放 features；两边都得跟着变，就改成一句指针。
-9. 怎么写、改完走哪五步、写完自查：见 [`agents/doc-maintenance.md`](agents/doc-maintenance.md)。
+9. **数字只写一处**：上限、超时、重试默认值只写在 [`design/quality-attributes.md`](design/quality-attributes.md)；别处要用就给指针。复制一份数值就是多一处将来要同步的地方。
+10. 怎么写、改完走哪五步、写完自查：见 [`agents/doc-maintenance.md`](agents/doc-maintenance.md)。
 
 ## 已知文档债
 
