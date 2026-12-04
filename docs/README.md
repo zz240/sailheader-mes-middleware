@@ -26,7 +26,7 @@
 | 顺着一条数据流读代码 | [flows/README.md](flows/README.md) | 七条流程跑到哪些类，每份三段：是什么 / 逐环节 / 怎么验证 |
 | 造一条数据、判断跑没跑对 | [flows/verify.md](flows/verify.md) | 七条流程的造数命令、验证查询与期望结果 |
 | 判断一个需求能不能接、一个现象是不是已知问题 | [design/known-gaps.md](design/known-gaps.md) | 今天做不到的、已知会出错的、待定问题，一条一句带证据 |
-| 知道当初为什么这么设计 | [adr/](adr/) | 决策记录，正文冻结，只追加状态 |
+| 知道当初为什么这么设计 | [adr/README.md](adr/README.md) | 17 份决策的索引：编号、状态、一句话；正文冻结 |
 | 配对接场景、写实施规格 | [design/docking-scenarios-spec.md](design/docking-scenarios-spec.md) | 公共约束 + 七条场景：背景与业务时序、规格、验收 |
 | 对着原型还原视觉 | [design/DESIGN-HANDOFF.md](design/DESIGN-HANDOFF.md) | 字段映射画布的视觉契约；ADR-0013 / ADR-0016 把它当依据引用 |
 | 跑测试、装钩子、环境出问题 | [../README.md](../README.md)「快速运行」 + [agents/dev-environment.md](agents/dev-environment.md) | 命令在 README；本机坑在 agents |
@@ -47,6 +47,7 @@
 | `flows/<流程>.md` | 活 | 这条流程跑到哪些类 | 造数命令（属于 `verify.md`）、缺口（属于 `known-gaps.md`） |
 | `flows/verify.md` | 活 | 怎么造数、在哪看、看到什么算对 | 代码在哪（属于各流程页） |
 | `adr/` | 冻结 | 当初为什么这么选 | 现状（会过期） |
+| `adr/README.md` | 活 | 哪份 ADR 还作数、编号是哪一份 | 决策正文本身（在各自的 00NN 文件里） |
 | `design/` | 活 | 设计稿、对接场景规格、数据模型、质量属性 | 已落地的现状（属于功能页） |
 | `design/known-gaps.md` | 活 | 今天做不到什么、已知会出错什么 | 已修好的（修好就删行） |
 | `diagrams/` | 活 | 图的源文件与渲染产物（用例、数据模型） | 说明文字（写在引用它的页里） |
