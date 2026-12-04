@@ -21,6 +21,7 @@
 | 半天内上手，走一遍真实任务 | [user-guide.md](user-guide.md) 的 §0–§7 | 从环境到触发的一条完整路径 |
 | 改某个功能，先搞清现状 | [features/README.md](features/README.md) | 每个功能一页：怎么用 + 现状 + 时间线 |
 | 看系统有哪些功能、谁在用 | [../README.md](../README.md)「谁在用、能做什么」 | 用例图与角色表 |
+| 查一个词是什么意思 | [../GLOSSARY.md](../GLOSSARY.md) | 跨模块的领域词，含每个词的禁用说法 |
 | 查表结构与表之间怎么关联 | [design/data-model.md](design/data-model.md) | ER 图 + 每张表存什么 |
 | 查容量、并发、安全这些约束 | [design/quality-attributes.md](design/quality-attributes.md) | 质量属性表：现状、保证、后果 |
 | 顺着一条数据流读代码 | [flows/README.md](flows/README.md) | 七条流程跑到哪些类，每份三段：是什么 / 逐环节 / 怎么验证 |
@@ -29,13 +30,15 @@
 | 知道当初为什么这么设计 | [adr/README.md](adr/README.md) | 17 份决策的索引：编号、状态、一句话；正文冻结 |
 | 配对接场景、写实施规格 | [design/docking-scenarios-spec.md](design/docking-scenarios-spec.md) | 公共约束 + 七条场景：背景与业务时序、规格、验收 |
 | 对着原型还原视觉 | [design/DESIGN-HANDOFF.md](design/DESIGN-HANDOFF.md) | 字段映射画布的视觉契约；ADR-0013 / ADR-0016 把它当依据引用 |
+| 查候选对接场景（已挑选，存档） | [design/real-docking-cases.md](design/real-docking-cases.md) | 25 条候选与挑选建议；挑中的已写成 spec |
+| 跑真机脚本、页面级验收 | [../tools/shadow-site/README.md](../tools/shadow-site/README.md) · [../tools/ui/README.md](../tools/ui/README.md) | 影子站点与 Playwright 脚本怎么跑、造数脚本在哪 |
 | 跑测试、装钩子、环境出问题 | [../README.md](../README.md)「快速运行」 + [agents/dev-environment.md](agents/dev-environment.md) | 命令在 README；本机坑在 agents |
 | 写测试、做评审 | [agents/testing.md](agents/testing.md) 与 [../CODING_STANDARDS.md](../CODING_STANDARDS.md) | 测试规约与代码规范 |
 | 写或改一份文档 | [agents/doc-maintenance.md](agents/doc-maintenance.md) | 改完五步、怎么写、写完自查 |
 | 让 agent 在这个仓库干活 | [../AGENTS.md](../AGENTS.md) | 入口、token 预算、交付流程 |
 | 查外部事实（Camel / MQ 声明行为） | [research/camel-spring-rabbitmq-declaration-facts.md](research/camel-spring-rabbitmq-declaration-facts.md) | camel 4.10.2 源码核对过的事实，ADR-0010 的依据 |
 | 查映射引擎选型依据 | [research/mapping-framework.md](research/mapping-framework.md) | JSONata / JOLT / AtlasMap 对比，ADR-0005 的依据 |
-| 查一次性评估（当时证据，别当现状） | [research/](research/) 另三份 | 视觉改造工作量、AI 协作选型、token 实测；数字只对当时的提交成立 |
+| 查一次性评估（当时证据，别当现状） | [research/README.md](research/README.md) | 五份调研各自回答什么、还能不能当依据 |
 
 ## 每类文档负责什么
 
@@ -77,6 +80,6 @@
 
 | 问题 | 现在的情况 | 处理 |
 |---|---|---|
-| 代码引用会随代码漂移 | `docs/flows/` 的逐环节表是主要存量（`文件:行号`），旧写法里也有半路径和裸文件名 | 新写的一律用类名或模块名、行号只留入口；旧的改到哪份顺手改哪份，不批量返工 |
-| 文档引用无法自动校验 | 仓库没有检查脚本，CI 也不查文档 | 建 `tools/check-docs.ps1` 并接进 CI（#149） |
-| flows 走查落后代码 | 走查写于 2026-09，之后代码又动过几轮 | 不批量返工；读到哪份发现对不上就顺手改 |
+| 代码引用会随代码漂移 | 主要存量在 `docs/flows/field-mapping/` 四份形态页（`文件:行号`） | 新写的一律用类名或模块名、行号只留入口；旧的改到哪份顺手改哪份，不批量返工 |
+| 检查只覆盖形式，不覆盖内容 | `tools/check-docs.ps1` 查死链、孤儿、ADR 编号与索引；查不出「这份内容已经过期」 | 内容是否过期只能靠读到的人判断：改代码时顺手核对，对不上就改 |
+| flows 走查落后代码 | 七条主流程已于 2026-12 按当前代码重核；字段映射四份停在 10~11 月 | 不批量返工；读到哪份发现对不上就顺手改 |

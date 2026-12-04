@@ -1,4 +1,4 @@
-# 每次推送 master / PR 都跑：后端测试 + 前端类型检查与构建。
+# 每次推送 master / PR 都跑：后端测试 + 前端类型检查与构建 + 文档检查。
 # 与本地同一条命令：pwsh -File tools/run-tests.ps1
 # 为什么用 windows-latest：测试里有依赖相对路径的用例，本地与 CI 保持同一套路径语义。
 name: ci
@@ -14,6 +14,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  docs:
+    name: 文档检查
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 死链 / 孤儿 / ADR 编号与索引
+        run: pwsh -NoProfile -File tools/check-docs.ps1
+
   backend:
     name: 后端测试
     runs-on: windows-latest

@@ -8,11 +8,11 @@
 
 ### 领域文档
 
-词汇表在仓库根目录的 `GLOSSARY.md`，决策记录在 `docs/adr/`。
+词汇表在仓库根目录的 [`GLOSSARY.md`](GLOSSARY.md)，决策记录在 [`docs/adr/`](docs/adr/README.md)。
 
 ### 术语
 
-技能自造的工程术语（接缝、深模块、前沿、曳光弹…）有中文对照表：`docs/agents/vocabulary.md`。用中文回话时，这些词首次出现要给一句白话解释并保留英文原名，同一个概念始终用表里的中文名。
+技能自造的工程术语（接缝、深模块、前沿、曳光弹…）有中文对照表：[vocabulary.md](docs/agents/vocabulary.md)。用中文回话时，这些词首次出现要给一句白话解释并保留英文原名，同一个概念始终用表里的中文名。
 
 ### 代码规范
 
