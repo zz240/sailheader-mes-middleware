@@ -8,10 +8,10 @@
 
 | 角色 | 能做什么 | 从哪进 | 细节看哪份 |
 |---|---|---|---|
-| 实施工程师 | 配数据源、任务与动作链、字段映射；校验；启用 | 控制台四个页面：数据源 / 任务 / 消息历史 / 站点 | `docs/user-guide.md`、`docs/features/` |
-| 运维 | 部署升级、看运行与消息步、失败恢复 | compose 与「消息历史」页 | `docs/ops.md`、`docs/features/reliability/` |
+| 实施工程师 | 配数据源、站点与 API Key、任务与动作链（含调度）、字段映射；校验；启用；手动执行；看消息历史 | 控制台四个页面：数据源 / 任务 / 消息历史 / 站点 | `docs/user-guide.md`、`docs/features/` |
+| 运维 | 部署升级、看运行与消息步、失败恢复（重跑任务 / 断点重投） | compose 与「消息历史」页 | `docs/ops.md`、`docs/features/reliability/` |
 | 外部触发方 | 用站点 API Key 触发任务 | `POST /api/external/jobs/{id}/trigger` | `docs/features/api-contract/` |
-| 参与的外部系统 | MES 收 HTTP 推送；客户库被读写；RabbitMQ 收发 | — | `docs/features/transport/`、`docs/features/data-source/` |
+| 参与的外部系统 | MES 收 HTTP 推送；客户库被读被写；RabbitMQ 收发消息 | MQ 队列 / 客户库 / 对外 HTTP 接口 | `docs/features/transport/`、`docs/features/data-source/` |
 
 这张图只回答「系统边界、谁做什么」。每个用例的操作细节与现状在 `docs/features/`，代码级走查在 `docs/flows/`，表结构在 `docs/design/data-model.md`。图源是 `docs/diagrams/use-cases.puml`，改图后按文件头那条命令重新生成 SVG。
 
@@ -27,7 +27,7 @@
 | 接口 | `web/*Controller` | 收请求、校验入参、统一返回 `{code,message,data}` | 服务层 |
 | 服务 | `service/*Service` | 配置增删改查、链一致性校验、消息历史查询、触发 | 执行层、存储 |
 | 执行 | `service/RouteGenerator`、`config/action/*`、`mapping/*` | 配置编译成 Camel 路由；消息到达时按片段执行、做字段映射 | 存储 |
-| 存储 | MySQL（Flyway `V1..V9`）、RabbitMQ | 配置、运行、消息步；南向的队列 | — |
+| 存储 | MySQL（Flyway 迁移）、RabbitMQ | 配置、运行、消息步；南向的队列 | — |
 
 依赖只往下，不往上：改界面碰不到执行层；改执行层要先确认配置形状没变（配置是这两层之间唯一的契约）。
 
@@ -164,7 +164,7 @@ npm run dev
   - 字段映射：规则树编译成 JSONata 求值，配只读草稿校验与试算；
   - 消息历史（`job_run` / `message_step` + 批次三格）、断点重投与重跑任务；
   - 外部 API Key 触发、定时调度、站点级配置沉淀。
-- **交付**：单镜像同源运行（前端 `dist` 打进 Spring Boot 镜像），Flyway 版本化迁移 V1–V7。
+- **交付**：单镜像同源运行（前端 `dist` 打进 Spring Boot 镜像），Flyway 版本化迁移（V1 建表+种子，之后只增不改）。
 - **测试**：后端全量跑 `pwsh -File tools/run-tests.ps1`（H2 内存库，不需要 MySQL / RabbitMQ）；
   前端纯模块自测（`node --experimental-strip-types`，不依赖浏览器）；
   真机脚本在 `tools/shadow-site/`（影子站点 + MES 替身）与 `tools/ui/`（Playwright 页面级）。

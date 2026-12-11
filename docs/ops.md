@@ -35,8 +35,8 @@ curl http://localhost:8080/actuator/health
 
 ## 4. 升级
 
-- Flyway 在启动时自动执行 `spike/src/main/resources/db/migration/` 下的迁移，当前到 **V9**。
-- **V8、V9 是删表删列**（`mapping_history`、`template`），不可逆。
+- Flyway 在启动时自动执行 `spike/src/main/resources/db/migration/` 下的迁移，只增不改。
+- **V8–V10 是删表删列**（`mapping_history`、`template`、`job.direction`），不可逆。
 - 升级前先备份库：`mysqldump -h127.0.0.1 -ugateway -p edge_gateway > backup.sql`。
 - 回滚只能回滚镜像版本，库不会自己回退。所以"能回滚"的前提是你先备份了。
 
